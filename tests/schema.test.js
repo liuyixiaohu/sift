@@ -185,6 +185,10 @@ describe("estimateBytes / formatBytes", () => {
     expect(estimateBytes({ a: "x" })).toBeLessThan(estimateBytes({ a: "x".repeat(100) }));
   });
 
+  it("counts UTF-8 bytes for accented text and emoji in imported keywords", () => {
+    expect(estimateBytes({ feedKeywords: ["café", "🚀"] })).toBe(33);
+  });
+
   it("returns Infinity on JSON serialization failure (fail-safe for quota check)", () => {
     // Circular ref → JSON.stringify throws → estimateBytes returns Infinity.
     // The import pre-flight check uses `projected > QUOTA * 0.95` to decide

@@ -87,8 +87,14 @@ export function getCardJobId(card) {
 export function getJobKey(card) {
   const id = getCardJobId(card);
   if (id) return "id:" + id;
-  // Fallback: title + company (rare case where card has no link).
-  return getJobTitle(card) + "|" + getCompanyName(card);
+  return [getJobTitle(card), getCompanyName(card), cardLocation(card)].join("|");
+}
+
+function cardLocation(card) {
+  const lines = getCardTextLines(card);
+  const index = lines.indexOf(getCompanyName(card));
+  if (index < 0) return "";
+  return (lines[index + 1] || "").replace(/\s*\((Remote|Hybrid|On-site)\)$/i, "").trim();
 }
 
 // ==================== Card Title + Company ====================
@@ -166,9 +172,16 @@ export function cardHasRepostedText(card) {
   return false;
 }
 
-// Searches leaf DOM elements for textContent === "Applied".
-// Avoids innerText which CSS can merge siblings into one line ("Applied · 1 week ago · Easy Apply").
-// Also naturally excludes company names like "Applied Materials" (textContent !== "Applied").
+// Match the standalone status, including LinkedIn's compact metadata row.
+export function cardHasViewedText(card) {
+  return [...card.querySelectorAll("span, li, time, p, strong")].some(
+    (el) =>
+      !el.children.length &&
+      !el.closest(".lj-badges") &&
+      /^Viewed(?:\s*[·•]|$)/i.test(el.textContent.trim())
+  );
+}
+
 export function cardHasAppliedText(card) {
   // LinkedIn renders "Applied" as a leaf <span> or <li> inside job card metadata.
   for (const el of card.querySelectorAll("span, li, time, p")) {
@@ -184,63 +197,101 @@ export function cardHasAppliedText(card) {
 }
 
 // ==================== Detail Panel ====================
+// LinkedIn also puts currentJobId on unrelated links such as "Show all".
+// Prefer the title permalink. In anonymous layouts, match a visible card title.
+function findTitleLink(panel) {
+  const direct = [...panel.querySelectorAll('a[href*="/jobs/view/"]')].find((a) =>
+    a.textContent.trim()
+  );
+  if (direct) return direct;
+  const links = panel.querySelectorAll('a, [role="link"], h1');
+  if (!links.length) return null;
+  const titles = new Set(
+    [...document.querySelectorAll('button[aria-label^="Dismiss "][aria-label$=" job"]')].map(
+      (btn) => btn.getAttribute("aria-label").slice(8, -4)
+    )
+  );
+  return [...links].find((link) => titles.has(link.textContent.trim()));
+}
+
 export function getDetailPanel() {
   // Never fall back to document.body. During a two-pane transition the body
   // contains every result card, so one card's native "Reposted" text could be
   // attributed to whichever card the URL already points at.
-  return (
+  const panel =
     document.querySelector(".jobs-details") ||
     document.querySelector("main article") ||
-    document.querySelector('main [class*="job-details"]')
-  );
-}
+    document.querySelector('main [class*="job-details"]');
+  if (panel && findTitleLink(panel)) return panel;
 
-export function getDetailJobId() {
-  const detail = getDetailPanel();
-  if (!detail) return null;
-  for (const link of detail.querySelectorAll('a[href*="/jobs/view/"], a[href*="currentJobId="]')) {
-    const viewMatch = link.href.match(/\/jobs\/view\/(\d+)/);
-    if (viewMatch) return viewMatch[1];
-    try {
-      const id = new URL(link.href).searchParams.get("currentJobId");
-      if (id) return id;
-    } catch {
-      // Malformed URL — keep looking for another identity-bearing link.
+  // Search results can use anonymous wrappers. Find the smallest ancestor
+  // containing both the description heading and the rendered job title.
+  for (const heading of document.querySelectorAll('h2, [role="heading"]')) {
+    if (heading.textContent.trim() !== "About the job") continue;
+    for (let el = heading.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.querySelector('button[aria-label^="Dismiss "][aria-label$=" job"]')) break;
+      if (findTitleLink(el)) return el;
     }
   }
-  return null;
+  return panel;
 }
 
-export function getDetailTitle() {
-  const detail = getDetailPanel();
-  if (!detail) return "";
-  const titleLink = detail.querySelector('a[href*="/jobs/view/"], a[href*="currentJobId="]');
-  return titleLink ? titleLink.textContent.trim() : "";
+function jobIdFromLink(link) {
+  if (!link?.href) return null;
+  const viewMatch = link.href.match(/\/jobs\/view\/(\d+)/);
+  if (viewMatch) return viewMatch[1];
+  try {
+    return new URL(link.href, location.href).searchParams.get("currentJobId");
+  } catch {
+    return null;
+  }
 }
 
-export function detailMatchesCard(card) {
+// A snapshot is only valid for this synchronous pass. Re-read after every
+// navigation or await because the detail panel can be replaced at any time.
+export function readDetail() {
+  const panel = getDetailPanel();
+  const link = panel && findTitleLink(panel);
+  const id = jobIdFromLink(link);
+  const title = link?.textContent.trim() || "";
+  const text = panel ? getDetailText() : "";
+  const fingerprint = [id, title, text.trim().slice(0, 200)].filter(Boolean).join("|");
+  return { panel, id, title, text, fingerprint };
+}
+
+export function detailMatchesCard(card, detail = readDetail()) {
   const cardId = getCardJobId(card);
-  const detailId = getDetailJobId();
+  const { panel, id: detailId } = detail;
   if (cardId && detailId) return cardId === detailId;
 
   // Identity links are preferred, but retain a conservative title fallback
   // for LinkedIn cohorts that omit the job ID from the detail header.
-  const detailTitle = getDetailTitle().toLowerCase();
+  const detailTitle = detail.title.toLowerCase();
   const cardTitle = getJobTitle(card).toLowerCase();
-  return Boolean(detailTitle && cardTitle && detailTitle === cardTitle);
+  if (!detailTitle || detailTitle !== cardTitle) return false;
+  const matches = getJobCards().filter((item) => getJobTitle(item).toLowerCase() === cardTitle);
+  if (matches.length < 2) return true;
+  // The same role can be listed separately in different locations.
+  const header = (panel.innerText || "").split("About the job")[0].slice(0, 500);
+  const located = matches.filter((item) => {
+    const place = cardLocation(item);
+    return place && header.split("\n").some((line) => line.split(/[·•]/)[0].trim() === place);
+  });
+  return located.length === 1 && located[0] === card;
 }
 
-export function detailPanelHasReposted() {
+export function detailPanelHasReposted(detail = getDetailPanel()) {
   // "Reposted" appears near the top of the detail panel in a <strong> or <span>.
-  const detail = getDetailPanel();
   if (!detail) return false;
-  const candidates = detail.querySelectorAll("strong, span");
-  for (const node of candidates) {
-    if (node.children.length > 0) continue;
+  const header = (detail.innerText || "").split("About the job")[0].slice(0, 500);
+  if (/[·•]\s*reposted\s+\d+\s+\w+\s+ago\b/i.test(header)) return true;
+  for (const node of detail.querySelectorAll("strong, span, time, p, h2")) {
+    if (node.matches("h2") && node.textContent.trim() === "About the job") break;
+    if (node.closest("#lj-filter-panel, .lj-badges")) continue;
     const t = node.textContent.trim();
-    if (t.length > 0 && t.length < 80 && t.toLowerCase().startsWith("reposted")) {
-      if (!node.closest("#lj-filter-panel") && !node.closest(".lj-badges")) return true;
-    }
+    // LinkedIn may put location, posting age and applicant count in one paragraph.
+    if (t.length < 300 && /(?:^|[·•]\s*)reposted\s+\d+\s+\w+\s+ago\b/i.test(t)) return true;
+    if (!node.children.length && /^reposted$/i.test(t)) return true;
   }
   return false;
 }
@@ -267,11 +318,11 @@ export function getDetailText() {
   return article ? article.textContent : "";
 }
 
-export function detailHasNoSponsorship() {
-  return NO_SPONSOR_RE.test(getDetailText());
+export function detailHasNoSponsorship(text) {
+  return NO_SPONSOR_RE.test(text);
 }
-export function detailHasUnpaid() {
-  return UNPAID_RE.test(getDetailText());
+export function detailHasUnpaid(text) {
+  return UNPAID_RE.test(text);
 }
 
 // LinkedIn Premium's "Assessing your job match" panel announces the match tier
@@ -290,13 +341,4 @@ export function detailHasGoodMatch() {
     if (GOOD_MATCH_RE.test(t)) return true;
   }
   return false;
-}
-
-export function getDetailFingerprint() {
-  const detail = getDetailPanel();
-  if (!detail) return "";
-  const id = getDetailJobId() || "";
-  const title = getDetailTitle();
-  const text = getDetailText().trim().substring(0, 200);
-  return [id, title, text].filter(Boolean).join("|");
 }

@@ -85,35 +85,33 @@ describe("relevantCountsFor", () => {
     });
   });
 
-  describe("warn severity (toggle on, zero matches, page relevant)", () => {
-    it("warns when Hide Ads is on but feed has zero promoted matches", () => {
-      // The headline use case: user has Hide Ads ON, is on the feed, but
-      // Sift saw 0 ads. Likely LinkedIn DOM change.
+  describe("neutral zero counts (toggle on, zero matches, page relevant)", () => {
+    it("shows a count when Hide Ads is on but feed has zero promoted matches", () => {
       const items = relevantCountsFor(feedDiag(), ALL_ON);
       const ads = items.find((i) => i.label === "Ads");
-      expect(ads).toEqual({ label: "Ads", n: 0, severity: "warn" });
+      expect(ads).toEqual({ label: "Ads", n: 0, severity: "ok" });
     });
 
-    it("warns for every relevant feed toggle with zero count", () => {
+    it("shows a count for every relevant feed toggle with zero count", () => {
       const items = relevantCountsFor(feedDiag(), ALL_ON);
-      const warnLabels = items.filter((i) => i.severity === "warn").map((i) => i.label);
-      expect(warnLabels).toContain("Ads");
-      expect(warnLabels).toContain("Suggested");
-      expect(warnLabels).toContain("Recommended");
-      expect(warnLabels).toContain("Strangers");
-      expect(warnLabels).toContain("Polls");
-      expect(warnLabels).toContain("Celebrations");
-      expect(warnLabels).toContain("Keywords");
-      expect(warnLabels).toContain("Too old");
-      expect(warnLabels).toContain("Suggestions & ads");
+      const labels = items.filter((i) => i.severity === "ok").map((i) => i.label);
+      expect(labels).toContain("Ads");
+      expect(labels).toContain("Suggested");
+      expect(labels).toContain("Recommended");
+      expect(labels).toContain("Strangers");
+      expect(labels).toContain("Polls");
+      expect(labels).toContain("Celebrations");
+      expect(labels).toContain("Keywords");
+      expect(labels).toContain("Too old");
+      expect(labels).toContain("Suggestions & ads");
     });
 
-    it("warns for Hide Analytics on a profile page with zero matches", () => {
+    it("shows a count for Hide Analytics on a profile page with zero matches", () => {
       const items = relevantCountsFor(profileDiag(), ALL_ON);
       expect(items.find((i) => i.label === "Analytics")).toEqual({
         label: "Analytics",
         n: 0,
-        severity: "warn",
+        severity: "ok",
       });
     });
   });

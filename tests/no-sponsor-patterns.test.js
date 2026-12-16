@@ -5,8 +5,15 @@ describe("NO_SPONSOR_RE", () => {
   it("matches common no-sponsor phrases", () => {
     expect(NO_SPONSOR_RE.test("This company does not sponsor work visas.")).toBe(true);
     expect(NO_SPONSOR_RE.test("No visa sponsorship is provided")).toBe(true);
-    expect(NO_SPONSOR_RE.test("Must be authorized to work in the US")).toBe(true);
+    expect(NO_SPONSOR_RE.test("Must be authorized to work in the US without sponsorship")).toBe(
+      true
+    );
     expect(NO_SPONSOR_RE.test("We are unable to sponsor at this time")).toBe(true);
+  });
+
+  it("does not infer a sponsorship refusal from work authorization", () => {
+    expect(NO_SPONSOR_RE.test("Must be authorized to work in the United States.")).toBe(false);
+    expect(NO_SPONSOR_RE.test("Must have authorization to work in the US.")).toBe(false);
   });
 
   it("does not match sponsor-friendly text", () => {

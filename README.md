@@ -1,8 +1,14 @@
 # Sift
 
-Take back a LinkedIn worth your time.
+Filter your LinkedIn feed and spot jobs worth a closer look.
 
-Clean up your LinkedIn feed and supercharge your job search, all in one extension.
+[Product page](https://kunli.co/sift/) · [Chrome Web Store](https://chromewebstore.google.com/detail/ainpeagpaoafcblhcebbakofagiocooa) · [Privacy](https://kunli.co/sift/privacy/)
+
+## Product principles
+
+- **Feed** — Help people spend time on posts they care about. Keep filtering reversible and show what was filtered without interrupting reading.
+- **Jobs** — Help people decide what to apply for directly from the results list. Keep evidence tied to the right listing and avoid ruling out opportunities on ambiguous wording.
+- **Both** — Keep settings and processing local. Prefer existing LinkedIn signals and a simple interface over extra controls or stored history.
 
 ## Features
 
@@ -24,8 +30,8 @@ Clean up your LinkedIn feed and supercharge your job search, all in one extensio
 - Skip Title Keywords: filter jobs by title patterns
 - Auto-skip Flagged Companies: detected No Sponsor and Unpaid companies are automatically added to your skip list
 - Undo button on accidental "Skip Current Company" clicks
-- Auto-Scan all visible cards with one click
-- Dim or completely hide flagged job cards
+- Scan Jobs skips listings LinkedIn marks Viewed. Open any listing manually to check its details again. Failed scan attempts can be retried on the same page.
+- Dim or hide cards with red flags. A green Good Match badge alone keeps the card visible.
 
 ### Page Cleanup
 
@@ -36,11 +42,11 @@ Clean up your LinkedIn feed and supercharge your job search, all in one extensio
 ### Diagnostics
 
 - Live "On this page" strip in the popup shows what Sift is filtering right now
-- Smart warnings flag when LinkedIn changes something and a filter stops matching, so you're never silently flying blind
+- Zero matches are normal. Invalid keyword patterns are called out so you can fix them.
 
 ### Privacy First
 
-- Runs 100% in your browser. No data collected, no external servers
+- Filtering runs in your browser. Scan Jobs opens listings on LinkedIn, which may mark them as Viewed. Sift loads EB Garamond from Google Fonts.
 - All settings stored locally via Chrome storage
 - Open source (MIT): https://github.com/liuyixiaohu/sift
 

@@ -1,3 +1,4 @@
+import { getTodayString, formatNumber } from "./shared/stats.js";
 import { SIFT_DEFAULTS, SIFT_STATS_DEFAULTS } from "./shared/defaults.js";
 import { relevantCountsFor } from "./shared/diag.js";
 import { addUnique, removeCi } from "./shared/lists.js";
@@ -386,12 +387,7 @@ import {
         const chip = document.createElement("span");
         chip.className = "diag-chip";
         chip.dataset.severity = item.severity;
-        if (item.severity === "warn") {
-          chip.textContent = "⚠ 0 " + item.label;
-          chip.title =
-            item.label +
-            " filter is ON but Sift saw 0 matches on this page — LinkedIn DOM may have changed.";
-        } else if (item.severity === "userError") {
+        if (item.severity === "userError") {
           // The user's input is the cause, not LinkedIn. Different tooltip
           // so they fix the right thing.
           chip.textContent = "⚠ " + item.n + " " + item.label;
@@ -428,7 +424,8 @@ import {
         }
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
           const tab = tabs && tabs[0];
-          if (!tab || !tab.url || !tab.url.includes("linkedin.com")) {
+          // Without tabs permission Chrome can omit url even on LinkedIn.
+          if (tab?.id == null || (tab.url && !tab.url.startsWith("https://www.linkedin.com/"))) {
             renderMessage("empty", "Open LinkedIn to see what Sift detects");
             return;
           }
@@ -446,7 +443,7 @@ import {
             if (err) {
               const msg = err.message || "";
               if (msg.indexOf("Could not establish connection") !== -1) {
-                renderMessage("error", "Reload the LinkedIn tab to see diagnostics");
+                renderMessage("empty", "Open or reload LinkedIn to see diagnostics");
               } else {
                 console.warn("[Sift] diag sendMessage error:", msg);
                 renderMessage("error", "Diagnostics unavailable — check the console");
@@ -480,17 +477,22 @@ import {
   function buildPauseRow(container, paused) {
     const wrap = document.createElement("div");
     wrap.className = "pause-row";
-    wrap.dataset.paused = paused ? "true" : "false";
+
 
     const label = document.createElement("span");
     label.className = "pause-label";
-    label.textContent = paused ? "Sift is paused" : "Sift is active";
+
 
     const sub = document.createElement("span");
     sub.className = "pause-sub";
-    sub.textContent = paused
-      ? "All filtering suspended."
-      : "Filtering across feed, profile, jobs.";
+    function renderPause(isPaused) {
+      wrap.dataset.paused = String(isPaused);
+      label.textContent = isPaused ? "Sift is paused" : "Sift is active";
+      sub.textContent = isPaused
+        ? "All filtering suspended."
+        : "Filtering across feed, profile, jobs.";
+    }
+    renderPause(paused);
 
     const text = document.createElement("div");
     text.className = "pause-text";
@@ -503,6 +505,7 @@ import {
     input.type = "checkbox";
     input.checked = !paused; // ON = active (intuitive direction)
     input.addEventListener("change", function () {
+      renderPause(!input.checked);
       chrome.storage.local.set({ siftPaused: !input.checked });
     });
     const slider = document.createElement("span");
@@ -758,8 +761,8 @@ import {
     // Sub-group: how flagged cards display
     const jobsDisplay = createSubGroup(jobsGroup, "Display flagged cards");
     const displayToggles = [
-      ["Dim flagged cards", "dimFiltered"],
-      ["Hide flagged cards", "hideFiltered"],
+      ["Dim cards with red flags", "dimFiltered"],
+      ["Hide cards with red flags", "hideFiltered"],
     ];
     displayToggles.forEach(function (pair) {
       jobsDisplay.appendChild(
@@ -883,13 +886,6 @@ import {
 
   // === Stats Tab ===
 
-  function getTodayString() {
-    let d = new Date();
-    return d.getFullYear() + "-" +
-      String(d.getMonth() + 1).padStart(2, "0") + "-" +
-      String(d.getDate()).padStart(2, "0");
-  }
-
   function buildStatsTab(stats, statsAllTime) {
     let container = document.getElementById("tab-stats");
     container.innerHTML = "";
@@ -899,7 +895,6 @@ import {
     // Reset daily stats if date changed
     if (stats.today !== today) {
       stats = Object.assign({}, STATS_DEFAULTS.stats, { today: today });
-      chrome.storage.local.set({ stats: stats });
     }
 
     // Header: "TODAY · ALL TIME" (Today in accent color)
@@ -994,17 +989,6 @@ import {
   // above (10k–999k, 10M+). Boundaries use 9950 / 999500 / 9950000 so the
   // *displayed* value never rounds to "10.0k" or "1000k" — every transition
   // hops to the next-cleaner format. Non-numeric / negative / Infinity → "0".
-  function formatNumber(n) {
-    if (typeof n !== "number" || !isFinite(n) || n < 0) return "0";
-    if (n < 1000) return String(Math.floor(n));
-    if (n < 999500) {
-      return n < 9950 ? (n / 1000).toFixed(1) + "k" : Math.round(n / 1000) + "k";
-    }
-    return n < 9950000
-      ? (n / 1000000).toFixed(1) + "M"
-      : Math.round(n / 1000000) + "M";
-  }
-
   let statsInterval = null;
 
   function startStatsRefresh() {

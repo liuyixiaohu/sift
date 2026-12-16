@@ -6,7 +6,7 @@ import {
   cardHasRepostedText,
   detailMatchesCard,
   detailPanelHasReposted,
-  getDetailJobId,
+  readDetail,
 } from "../src/jobs/dom.js";
 
 function installDom(html, url = "https://www.linkedin.com/jobs/search-results/?currentJobId=222") {
@@ -76,7 +76,7 @@ describe("repost detection", () => {
       </main>
     `);
 
-    expect(getDetailJobId()).toBe("111");
+    expect(readDetail().id).toBe("111");
     expect(getActiveCard()).toBe(doc.querySelector("#card-111"));
     expect(detailMatchesCard(doc.querySelector("#card-111"))).toBe(true);
     expect(detailMatchesCard(doc.querySelector("#card-222"))).toBe(false);
@@ -100,4 +100,53 @@ describe("repost detection", () => {
     expect(checkDetailForCard(newlySelectedCard, { renderLists() {} })).toBe(false);
     expect(newlySelectedCard.dataset.ljReasons).toBeUndefined();
   });
+});
+
+describe("search results with anonymous detail wrappers", () => {
+  it("matches the rendered title and reads inline repost metadata", () => {
+    const doc = installDom(`
+      <div id="card"><button aria-label="Dismiss Intern job"></button></div>
+      <div><div><a href="/jobs/view/111">Intern</a>
+        <p>Spring, TX · <span>Reposted 5 days ago</span> · Over 100 people clicked apply</p>
+      </div><div><h2>About the job</h2></div></div>
+    `);
+    expect(detailMatchesCard(doc.querySelector("#card"))).toBe(true);
+    expect(detailPanelHasReposted()).toBe(true);
+    doc.querySelector("p").textContent = "Spring, TX · Reposted 5 days ago · 20 applicants";
+    expect(detailPanelHasReposted()).toBe(true);
+  });
+
+  it("ignores neighboring cards and description text", () => {
+    installDom(`<main>
+      <div><button aria-label="Dismiss Other job"></button><span>Reposted 2 days ago</span></div>
+      <div><a href="/jobs/view/222">Intern</a><p>Round Rock, TX · 2 days ago</p>
+      <h2>About the job</h2><span>Reposted 2 days ago</span></div>
+    </main>`);
+    expect(detailPanelHasReposted()).toBe(false);
+  });
+});
+
+it("ignores empty links and Show all links carrying currentJobId", () => {
+  const doc = installDom(`<main>
+    <div id="card"><button aria-label="Dismiss Intern job"></button></div>
+    <section><a href="/jobs/view/111">Intern</a>
+      <div>Spring, TX · Reposted 5 days ago · 50 applicants</div>
+      <div><a href="?currentJobId=222"></a><a href="?currentJobId=222">Show all</a>
+      <h2>About the job</h2></div>
+    </section></main>`);
+  expect(readDetail().id).toBe("111");
+  expect(detailMatchesCard(doc.querySelector("#card"))).toBe(true);
+  expect(detailPanelHasReposted()).toBe(true);
+});
+
+it("distinguishes same-title roles by location and fails closed when ambiguous", () => {
+  const doc = installDom(`<main><div>
+    <div id="nj"><p>Intern</p><p>Example</p><p>New Jersey (Remote)</p><button aria-label="Dismiss Intern job"></button></div>
+    <div id="mi"><p>Intern</p><p>Example</p><p>Michigan (Remote)</p><button aria-label="Dismiss Intern job"></button></div>
+    </div><section><a role="link">Intern</a><p>Michigan · Reposted 1 day ago</p>
+    <h2>About the job</h2></section></main>`);
+  expect(getActiveCard()).toBe(doc.querySelector("#mi"));
+  expect(detailMatchesCard(doc.querySelector("#nj"))).toBe(false);
+  doc.querySelector("section p").textContent = "Reposted 1 day ago";
+  expect(getActiveCard()).toBeNull();
 });

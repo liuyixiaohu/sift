@@ -1,4 +1,9 @@
 (() => {
+  // src/shared/stats.js
+  function getTodayString(d = /* @__PURE__ */ new Date()) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
   // src/shared/defaults.js
   var SIFT_DEFAULTS = {
     // Storage schema version — bumped via src/shared/schema.js#migrate when
@@ -36,6 +41,31 @@
     skippedCompanies: [],
     skippedTitleKeywords: []
   };
+  var SIFT_STATS_DEFAULTS = {
+    stats: {
+      today: "",
+      adsHidden: 0,
+      suggestedHidden: 0,
+      recommendedHidden: 0,
+      strangersHidden: 0,
+      pollsHidden: 0,
+      celebrationsHidden: 0,
+      keywordsHidden: 0,
+      jobsFlagged: 0,
+      jobsScanned: 0
+    },
+    statsAllTime: {
+      adsHidden: 0,
+      suggestedHidden: 0,
+      recommendedHidden: 0,
+      strangersHidden: 0,
+      pollsHidden: 0,
+      celebrationsHidden: 0,
+      keywordsHidden: 0,
+      jobsFlagged: 0,
+      jobsScanned: 0
+    }
+  };
 
   // src/shared/schema.js
   var SCHEMA_VERSION = 2;
@@ -56,13 +86,17 @@
   }
 
   // src/background.js
-  chrome.runtime.onInstalled.addListener(() => {
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
     chrome.contextMenus.create({
       id: "sift-mute-keyword",
       title: 'Mute "%s" in feed',
       contexts: ["selection"],
       documentUrlPatterns: ["https://www.linkedin.com/*"]
     });
+    if (reason === "install") {
+      chrome.storage.local.set({ schemaVersion: SCHEMA_VERSION });
+      return;
+    }
     chrome.storage.local.get(null, (data) => {
       const before = typeof data.schemaVersion === "number" ? data.schemaVersion : 0;
       if (before >= SCHEMA_VERSION) return;
@@ -87,6 +121,29 @@
       }
     );
   });
-  chrome.runtime.onMessage.addListener(() => {
+  var writes = Promise.resolve();
+  async function applyStats(batch) {
+    const { stats, statsAllTime } = await chrome.storage.local.get(SIFT_STATS_DEFAULTS);
+    const today = getTodayString();
+    const daily = stats.today === today ? { ...stats } : { ...SIFT_STATS_DEFAULTS.stats, today };
+    const lifetime = { ...statsAllTime };
+    for (const [key, amount] of Object.entries(batch)) {
+      if (!Object.hasOwn(SIFT_STATS_DEFAULTS.statsAllTime, key)) continue;
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      daily[key] = (daily[key] || 0) + amount;
+      lifetime[key] = (lifetime[key] || 0) + amount;
+    }
+    await chrome.storage.local.set({ stats: daily, statsAllTime: lifetime });
+  }
+  chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+    if (message?.type !== "SIFT_STATS") return false;
+    writes = writes.then(() => applyStats(message.batch)).then(
+      () => reply(true),
+      (error) => {
+        console.warn("[Sift] Could not save stats", error);
+        reply(false);
+      }
+    );
+    return true;
   });
 })();

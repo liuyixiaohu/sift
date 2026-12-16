@@ -27,8 +27,6 @@ export const NO_SPONSOR_KEYWORDS = [
   "unable to provide sponsorship",
   "we are unable to sponsor",
   "we do not offer sponsorship",
-  "must be authorized to work",
-  "must have authorization to work",
   "without the need for sponsorship",
   "without requiring sponsorship",
 ];

@@ -1,4 +1,17 @@
 (() => {
+  // src/shared/stats.js
+  function getTodayString(d = /* @__PURE__ */ new Date()) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function formatNumber(n) {
+    if (typeof n !== "number" || !isFinite(n) || n < 0) return "0";
+    if (n < 1e3) return String(Math.floor(n));
+    if (n < 999500) {
+      return n < 9950 ? (n / 1e3).toFixed(1) + "k" : Math.round(n / 1e3) + "k";
+    }
+    return n < 995e4 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e6) + "M";
+  }
+
   // src/shared/defaults.js
   var SIFT_DEFAULTS = {
     // Storage schema version — bumped via src/shared/schema.js#migrate when
@@ -66,21 +79,16 @@
   function relevantCountsFor(diag, settings) {
     const items = [];
     const paused = !!diag.paused;
-    function push(label, n, isToggleOn, isAppropriatePage) {
-      if (!isToggleOn || !isAppropriatePage) return;
-      if (n > 0) {
-        items.push({ label, n, severity: "ok" });
-      } else if (!paused) {
-        items.push({ label, n: 0, severity: "warn" });
-      }
+    function push(label, n, enabled) {
+      if (enabled && (n > 0 || !paused)) items.push({ label, n, severity: "ok" });
     }
     if (diag.pageType === "feed") {
-      push("Ads", diag.feed.promoted, !!settings.hidePromoted, true);
-      push("Suggested", diag.feed.suggested, !!settings.hideSuggested, true);
-      push("Recommended", diag.feed.recommended, !!settings.hideRecommended, true);
-      push("Strangers", diag.feed.nonConnection, !!settings.hideNonConnections, true);
-      push("Polls", diag.feed.poll, !!settings.hidePolls, true);
-      push("Celebrations", diag.feed.celebration, !!settings.hideCelebrations, true);
+      push("Ads", diag.feed.promoted, !!settings.hidePromoted);
+      push("Suggested", diag.feed.suggested, !!settings.hideSuggested);
+      push("Recommended", diag.feed.recommended, !!settings.hideRecommended);
+      push("Strangers", diag.feed.nonConnection, !!settings.hideNonConnections);
+      push("Polls", diag.feed.poll, !!settings.hidePolls);
+      push("Celebrations", diag.feed.celebration, !!settings.hideCelebrations);
       const invalidKw = diag.invalidKeywords || 0;
       if (settings.feedKeywordFilterEnabled) {
         if (diag.feed.keywordFiltered > 0) {
@@ -88,20 +96,20 @@
         } else if (invalidKw > 0 && !paused) {
           items.push({ label: "Invalid regex", n: invalidKw, severity: "userError" });
         } else if (!paused) {
-          items.push({ label: "Keywords", n: 0, severity: "warn" });
+          items.push({ label: "Keywords", n: 0, severity: "ok" });
         }
       }
-      push("Too old", diag.feed.tooOld, (settings.postAgeLimit || 0) > 0, true);
-      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions, true);
+      push("Too old", diag.feed.tooOld, (settings.postAgeLimit || 0) > 0);
+      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions);
     } else if (diag.pageType === "profile") {
-      push("Analytics", diag.profile.analytics, !!settings.hideProfileAnalytics, true);
-      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions, true);
+      push("Analytics", diag.profile.analytics, !!settings.hideProfileAnalytics);
+      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions);
     } else if (diag.pageType === "jobs") {
       if (diag.jobs.flagged > 0) {
         items.push({ label: "Flagged jobs", n: diag.jobs.flagged, severity: "ok" });
       }
     } else if (diag.pageType === "network") {
-      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions, true);
+      push("Suggestions & ads", diag.profile.noise, !!settings.hideProfileSuggestions);
     }
     return items;
   }
@@ -561,10 +569,7 @@
           const chip = document.createElement("span");
           chip.className = "diag-chip";
           chip.dataset.severity = item.severity;
-          if (item.severity === "warn") {
-            chip.textContent = "\u26A0 0 " + item.label;
-            chip.title = item.label + " filter is ON but Sift saw 0 matches on this page \u2014 LinkedIn DOM may have changed.";
-          } else if (item.severity === "userError") {
+          if (item.severity === "userError") {
             chip.textContent = "\u26A0 " + item.n + " " + item.label;
             chip.title = "One or more keywords don't compile as regex. Switch Match Mode or fix the patterns to use the Keywords filter.";
           } else {
@@ -591,7 +596,7 @@
           }
           chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
             const tab = tabs && tabs[0];
-            if (!tab || !tab.url || !tab.url.includes("linkedin.com")) {
+            if (tab?.id == null || tab.url && !tab.url.startsWith("https://www.linkedin.com/")) {
               renderMessage("empty", "Open LinkedIn to see what Sift detects");
               return;
             }
@@ -600,7 +605,7 @@
               if (err) {
                 const msg = err.message || "";
                 if (msg.indexOf("Could not establish connection") !== -1) {
-                  renderMessage("error", "Reload the LinkedIn tab to see diagnostics");
+                  renderMessage("empty", "Open or reload LinkedIn to see diagnostics");
                 } else {
                   console.warn("[Sift] diag sendMessage error:", msg);
                   renderMessage("error", "Diagnostics unavailable \u2014 check the console");
@@ -628,13 +633,16 @@
     function buildPauseRow(container, paused) {
       const wrap = document.createElement("div");
       wrap.className = "pause-row";
-      wrap.dataset.paused = paused ? "true" : "false";
       const label = document.createElement("span");
       label.className = "pause-label";
-      label.textContent = paused ? "Sift is paused" : "Sift is active";
       const sub = document.createElement("span");
       sub.className = "pause-sub";
-      sub.textContent = paused ? "All filtering suspended." : "Filtering across feed, profile, jobs.";
+      function renderPause(isPaused) {
+        wrap.dataset.paused = String(isPaused);
+        label.textContent = isPaused ? "Sift is paused" : "Sift is active";
+        sub.textContent = isPaused ? "All filtering suspended." : "Filtering across feed, profile, jobs.";
+      }
+      renderPause(paused);
       const text = document.createElement("div");
       text.className = "pause-text";
       text.appendChild(label);
@@ -645,6 +653,7 @@
       input.type = "checkbox";
       input.checked = !paused;
       input.addEventListener("change", function() {
+        renderPause(!input.checked);
         chrome.storage.local.set({ siftPaused: !input.checked });
       });
       const slider = document.createElement("span");
@@ -848,8 +857,8 @@
       });
       const jobsDisplay = createSubGroup(jobsGroup, "Display flagged cards");
       const displayToggles = [
-        ["Dim flagged cards", "dimFiltered"],
-        ["Hide flagged cards", "hideFiltered"]
+        ["Dim cards with red flags", "dimFiltered"],
+        ["Hide cards with red flags", "hideFiltered"]
       ];
       displayToggles.forEach(function(pair) {
         jobsDisplay.appendChild(
@@ -951,17 +960,12 @@
       });
       container.appendChild(jobsGroup);
     }
-    function getTodayString() {
-      let d = /* @__PURE__ */ new Date();
-      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    }
     function buildStatsTab(stats, statsAllTime) {
       let container = document.getElementById("tab-stats");
       container.innerHTML = "";
       let today = getTodayString();
       if (stats.today !== today) {
         stats = Object.assign({}, STATS_DEFAULTS.stats, { today });
-        chrome.storage.local.set({ stats });
       }
       let head = document.createElement("div");
       head.className = "stats-head";
@@ -1036,14 +1040,6 @@
       allEl.dataset.statPeriod = "all";
       allEl.textContent = formatNumber(allVal);
       grid.appendChild(allEl);
-    }
-    function formatNumber(n) {
-      if (typeof n !== "number" || !isFinite(n) || n < 0) return "0";
-      if (n < 1e3) return String(Math.floor(n));
-      if (n < 999500) {
-        return n < 9950 ? (n / 1e3).toFixed(1) + "k" : Math.round(n / 1e3) + "k";
-      }
-      return n < 995e4 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e6) + "M";
     }
     let statsInterval = null;
     function startStatsRefresh() {

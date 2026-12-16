@@ -99,6 +99,7 @@ function injectStyles() {
     // Dimmed / hidden card styles
     ".lj-card-dimmed{opacity:0.35 !important;transition:opacity 0.2s}",
     ".lj-card-hidden{display:none !important}",
+    ".lj-card-marked{position:relative;overflow:visible;border-left:3px solid var(--lj-border)}",
     ".lj-card-dimmed:hover{opacity:0.7 !important}",
     // Card flagged: ensure positioning context for the badge container.
     // Border color is set inline per-reason in applyBadges (red for negative, green for goodMatch).
@@ -327,10 +328,7 @@ export function skipCurrentCompany() {
     undo: () => {
       const idx = state.skippedCompanies.lastIndexOf(name);
       if (idx === -1) return;
-      state.skippedCompanies.splice(idx, 1);
-      saveValue("skippedCompanies", state.skippedCompanies);
-      renderLists();
-      refilterAll();
+      removeFromList("company", idx);
     },
   });
 }

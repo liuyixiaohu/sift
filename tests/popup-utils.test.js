@@ -1,15 +1,12 @@
 import { describe, it, expect } from "vitest";
 
-// formatNumber is defined inside popup.js IIFE, so we extract the logic here for testing.
-// This tests the same algorithm that popup.js uses.
-function formatNumber(n) {
-  if (typeof n !== "number" || !isFinite(n) || n < 0) return "0";
-  if (n < 1000) return String(Math.floor(n));
-  if (n < 999500) {
-    return n < 9950 ? (n / 1000).toFixed(1) + "k" : Math.round(n / 1000) + "k";
+import { formatNumber, getTodayString } from "../src/shared/stats.js";
+
+it("groups stats by local calendar day at both ends of the day", () => {
+  for (const hour of [0, 23]) {
+    expect(getTodayString(new Date(2026, 0, 2, hour, 30))).toBe("2026-01-02");
   }
-  return n < 9950000 ? (n / 1000000).toFixed(1) + "M" : Math.round(n / 1000000) + "M";
-}
+});
 
 describe("formatNumber", () => {
   it("returns plain integer for values under 1000", () => {

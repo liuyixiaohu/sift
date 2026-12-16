@@ -1,4 +1,16 @@
 (() => {
+  // src/shared/stats.js
+  function submitStats(batch, pending) {
+    if (!Object.keys(batch).length) return;
+    chrome.runtime.sendMessage({ type: "SIFT_STATS", batch }, (saved) => {
+      if (!chrome.runtime.lastError && saved) return;
+      const current = pending();
+      for (const [key, count] of Object.entries(batch)) {
+        current[key] = (current[key] || 0) + count;
+      }
+    });
+  }
+
   // src/shared/defaults.js
   var SIFT_DEFAULTS = {
     // Storage schema version — bumped via src/shared/schema.js#migrate when
@@ -35,31 +47,6 @@
     hideFiltered: false,
     skippedCompanies: [],
     skippedTitleKeywords: []
-  };
-  var SIFT_STATS_DEFAULTS = {
-    stats: {
-      today: "",
-      adsHidden: 0,
-      suggestedHidden: 0,
-      recommendedHidden: 0,
-      strangersHidden: 0,
-      pollsHidden: 0,
-      celebrationsHidden: 0,
-      keywordsHidden: 0,
-      jobsFlagged: 0,
-      jobsScanned: 0
-    },
-    statsAllTime: {
-      adsHidden: 0,
-      suggestedHidden: 0,
-      recommendedHidden: 0,
-      strangersHidden: 0,
-      pollsHidden: 0,
-      celebrationsHidden: 0,
-      keywordsHidden: 0,
-      jobsFlagged: 0,
-      jobsScanned: 0
-    }
   };
 
   // src/shared/lists.js
@@ -216,19 +203,7 @@
     }, flushStats = function() {
       const batch = pendingStats;
       pendingStats = {};
-      if (Object.keys(batch).length === 0) return;
-      const statsDefaults = SIFT_STATS_DEFAULTS;
-      chrome.storage.local.get(statsDefaults, (data) => {
-        const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-        if (data.stats.today !== today) {
-          data.stats = { ...SIFT_STATS_DEFAULTS.stats, today };
-        }
-        for (const [key, count] of Object.entries(batch)) {
-          data.stats[key] = (data.stats[key] || 0) + count;
-          data.statsAllTime[key] = (data.statsAllTime[key] || 0) + count;
-        }
-        chrome.storage.local.set(data);
-      });
+      submitStats(batch, () => pendingStats);
     }, feedMain = function() {
       return feedDoc.querySelector('main[role="main"]') || feedDoc.querySelector("main");
     }, feedPosts = function(container) {
@@ -408,6 +383,7 @@
       toastTimer = setTimeout(() => toast.classList.remove("visible"), onUndo ? 5e3 : 1800);
     }, createMiniBadge = function() {
       if (!isFeedPage()) {
+        badgeEvents?.abort();
         const existing = feedDoc.getElementById("lj-mini-badge");
         if (existing) existing.remove();
         const tip2 = feedDoc.getElementById("lj-badge-tip");
@@ -426,11 +402,13 @@
         tip.classList.toggle("visible");
         if (tip.classList.contains("visible")) updateBreakdown();
       });
+      badgeEvents?.abort();
+      badgeEvents = new AbortController();
       feedDoc.addEventListener("click", (e) => {
         if (!badge.contains(e.target) && !tip.contains(e.target)) {
           tip.classList.remove("visible");
         }
-      });
+      }, { signal: badgeEvents.signal });
       updateBadgeCount();
     }, updateBreakdown = function() {
       const tip = feedDoc.getElementById("lj-badge-tip");
@@ -706,6 +684,7 @@
         }
       } else {
         initialized = false;
+        createMiniBadge();
         feedDoc = document;
         if (iframeCheckInterval) clearInterval(iframeCheckInterval);
         if (scanInterval) {
@@ -753,6 +732,7 @@
     ];
     let pendingStats = {};
     let toastTimer = null;
+    let badgeEvents;
     let profileInitialized = false;
     const PROFILE_SCAN_INTERVAL_MS = 1500;
     let profileScanInterval = null;

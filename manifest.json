@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Sift",
-  "version": "3.2.1",
-  "description": "Clean up LinkedIn: filter feed by keywords, hide ads & spam, mute or unfollow inline, and search your rules.",
+  "version": "3.3.0",
+  "description": "Filter your LinkedIn feed, hide ads, and scan jobs for reposts, sponsorship restrictions, unpaid roles, and strong matches.",
   "permissions": ["storage", "contextMenus"],
   "background": {
     "service_worker": "background.js"

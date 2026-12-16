@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.3.0
+
+- Scan Jobs skips listings marked Viewed. Open a job manually to check it again, or retry incomplete checks on the same page.
+- Match job details to the right card across layout changes and distinguish duplicate titles by location when possible.
+- Keep Good Match visible unless the job also has a red flag. Work authorization alone no longer triggers No Sponsor.
+- Restore badges after pausing and undoing a company skip. Clear the feed counter when leaving the feed.
+- Show zero matches without a warning and serialize local Feed and Jobs counter updates.
+
 ## v3.2
 
 LinkedIn shipped a feed + profile DOM refactor (hashed class names, re-nested posts, more aggressive lazy hydration). Two recovery PRs — #61 restores feed filtering, #62 hardens profile-widget hiding against late loads.

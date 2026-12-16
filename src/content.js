@@ -4,7 +4,7 @@
 
 import { isSearchPage, state } from "./jobs/state.js";
 import { loadSettings } from "./jobs/storage.js";
-import { clearBadges, filterJobCards } from "./jobs/labels.js";
+import { syncCardDisplay, filterJobCards } from "./jobs/labels.js";
 import { createUI, renderLists } from "./jobs/panel.js";
 import { checkDetailPanel } from "./jobs/active.js";
 import {
@@ -29,7 +29,7 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
       checkDetailPanel({ renderLists });
 
       if (!state.hasSeenIntro) {
-        showToast("Click Scan Jobs to filter all visible listings");
+        showToast("Scan Jobs checks listings you haven’t viewed");
         state.hasSeenIntro = true;
         saveValue("hasSeenIntro", true);
       }
@@ -101,25 +101,9 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
         state.cardsDimmed = active && data.dimFiltered;
         state.cardsHidden = active && data.hideFiltered;
         renderLists();
-        if ("siftPaused" in changes && state.siftPaused) {
-          // Pause just turned ON — strip every Sift-painted artifact so
-          // "All filtering suspended" reads true. data-lj-reasons goes too,
-          // so unpause re-detects fresh via filterJobCards below.
-          document.querySelectorAll("[data-lj-reasons]").forEach((c) => {
-            clearBadges(c);
-            delete c.dataset.ljReasons;
-            delete c.dataset.ljFiltered;
-          });
-          // labeledJobs is a recovery cache for DOM-replacement events;
-          // dropping it forces clean re-population on unpause.
-          state.labeledJobs = new Map();
-        }
-        if ("siftPaused" in changes) {
-          // Always clear dim/hide on pause-flip (going either way) —
-          // they get re-added by applyBadges on the next labelCard.
-          document
-            .querySelectorAll(".lj-card-hidden, .lj-card-dimmed")
-            .forEach((c) => c.classList.remove("lj-card-hidden", "lj-card-dimmed"));
+        if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes) {
+          if (state.siftPaused && state.scanning) state.scanAbort = true;
+          syncCardDisplay();
         }
         // Reset processed-cards so all cards get re-evaluated with new settings.
         state.processedCards = new WeakSet();

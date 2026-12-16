@@ -1,3 +1,4 @@
+import { submitStats } from "../shared/stats.js";
 // chrome.storage I/O for jobs page settings + batched stat counters.
 
 import { SIFT_DEFAULTS } from "../shared/defaults.js";
@@ -58,34 +59,5 @@ function flushStats() {
   state.flushTimer = null;
   const batch = state.pendingStats;
   state.pendingStats = {};
-  if (Object.keys(batch).length === 0) return;
-
-  // Helper: re-merge `batch` back into pendingStats on failure. Without
-  // this, transient storage errors silently lose every increment in the
-  // batch — stats undercount in a way that's invisible until users
-  // notice "Jobs Scanned" is way lower than reality.
-  const reschedule = (reason) => {
-    console.warn("[Sift] flushStats failed (" + reason + "); re-queueing batch");
-    for (const [key, count] of Object.entries(batch)) {
-      state.pendingStats[key] = (state.pendingStats[key] || 0) + count;
-    }
-  };
-
-  chrome.storage.local.get({ stats: {}, statsAllTime: {} }, (d) => {
-    if (chrome.runtime.lastError) {
-      reschedule("storage.get: " + chrome.runtime.lastError.message);
-      return;
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    if (d.stats.today !== today) d.stats = { today };
-    for (const [key, count] of Object.entries(batch)) {
-      d.stats[key] = (d.stats[key] || 0) + count;
-      d.statsAllTime[key] = (d.statsAllTime[key] || 0) + count;
-    }
-    chrome.storage.local.set({ stats: d.stats, statsAllTime: d.statsAllTime }, () => {
-      if (chrome.runtime.lastError) {
-        reschedule("storage.set: " + chrome.runtime.lastError.message);
-      }
-    });
-  });
+  submitStats(batch, () => state.pendingStats);
 }

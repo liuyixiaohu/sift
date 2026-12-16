@@ -41,6 +41,18 @@
     return /\/jobs\/search-results\//.test(location.href);
   }
 
+  // src/shared/stats.js
+  function submitStats(batch, pending) {
+    if (!Object.keys(batch).length) return;
+    chrome.runtime.sendMessage({ type: "SIFT_STATS", batch }, (saved) => {
+      if (!chrome.runtime.lastError && saved) return;
+      const current = pending();
+      for (const [key, count] of Object.entries(batch)) {
+        current[key] = (current[key] || 0) + count;
+      }
+    });
+  }
+
   // src/shared/defaults.js
   var SIFT_DEFAULTS = {
     // Storage schema version — bumped via src/shared/schema.js#migrate when
@@ -119,30 +131,7 @@
     state.flushTimer = null;
     const batch = state.pendingStats;
     state.pendingStats = {};
-    if (Object.keys(batch).length === 0) return;
-    const reschedule = (reason) => {
-      console.warn("[Sift] flushStats failed (" + reason + "); re-queueing batch");
-      for (const [key, count] of Object.entries(batch)) {
-        state.pendingStats[key] = (state.pendingStats[key] || 0) + count;
-      }
-    };
-    chrome.storage.local.get({ stats: {}, statsAllTime: {} }, (d) => {
-      if (chrome.runtime.lastError) {
-        reschedule("storage.get: " + chrome.runtime.lastError.message);
-        return;
-      }
-      const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      if (d.stats.today !== today) d.stats = { today };
-      for (const [key, count] of Object.entries(batch)) {
-        d.stats[key] = (d.stats[key] || 0) + count;
-        d.statsAllTime[key] = (d.statsAllTime[key] || 0) + count;
-      }
-      chrome.storage.local.set({ stats: d.stats, statsAllTime: d.statsAllTime }, () => {
-        if (chrome.runtime.lastError) {
-          reschedule("storage.set: " + chrome.runtime.lastError.message);
-        }
-      });
-    });
+    submitStats(batch, () => state.pendingStats);
   }
 
   // src/shared/lists.js
@@ -199,8 +188,6 @@
     "unable to provide sponsorship",
     "we are unable to sponsor",
     "we do not offer sponsorship",
-    "must be authorized to work",
-    "must have authorization to work",
     "without the need for sponsorship",
     "without requiring sponsorship"
   ];
@@ -325,7 +312,13 @@
   function getJobKey(card) {
     const id = getCardJobId(card);
     if (id) return "id:" + id;
-    return getJobTitle(card) + "|" + getCompanyName(card);
+    return [getJobTitle(card), getCompanyName(card), cardLocation(card)].join("|");
+  }
+  function cardLocation(card) {
+    const lines = getCardTextLines(card);
+    const index = lines.indexOf(getCompanyName(card));
+    if (index < 0) return "";
+    return (lines[index + 1] || "").replace(/\s*\((Remote|Hybrid|On-site)\)$/i, "").trim();
   }
   function titleFromDismissButton(card) {
     const btn = card.querySelector('button[aria-label*="Dismiss"]');
@@ -370,6 +363,11 @@
     }
     return false;
   }
+  function cardHasViewedText(card) {
+    return [...card.querySelectorAll("span, li, time, p, strong")].some(
+      (el2) => !el2.children.length && !el2.closest(".lj-badges") && /^Viewed(?:\s*[·•]|$)/i.test(el2.textContent.trim())
+    );
+  }
   function cardHasAppliedText(card) {
     for (const el2 of card.querySelectorAll("span, li, time, p")) {
       if (el2.children.length === 0 && el2.textContent.trim() === "Applied" && !el2.closest(".lj-badges")) {
@@ -378,47 +376,77 @@
     }
     return false;
   }
-  function getDetailPanel() {
-    return document.querySelector(".jobs-details") || document.querySelector("main article") || document.querySelector('main [class*="job-details"]');
+  function findTitleLink(panel) {
+    const direct = [...panel.querySelectorAll('a[href*="/jobs/view/"]')].find(
+      (a) => a.textContent.trim()
+    );
+    if (direct) return direct;
+    const links = panel.querySelectorAll('a, [role="link"], h1');
+    if (!links.length) return null;
+    const titles = new Set(
+      [...document.querySelectorAll('button[aria-label^="Dismiss "][aria-label$=" job"]')].map(
+        (btn) => btn.getAttribute("aria-label").slice(8, -4)
+      )
+    );
+    return [...links].find((link) => titles.has(link.textContent.trim()));
   }
-  function getDetailJobId() {
-    const detail = getDetailPanel();
-    if (!detail) return null;
-    for (const link of detail.querySelectorAll('a[href*="/jobs/view/"], a[href*="currentJobId="]')) {
-      const viewMatch = link.href.match(/\/jobs\/view\/(\d+)/);
-      if (viewMatch) return viewMatch[1];
-      try {
-        const id = new URL(link.href).searchParams.get("currentJobId");
-        if (id) return id;
-      } catch {
+  function getDetailPanel() {
+    const panel = document.querySelector(".jobs-details") || document.querySelector("main article") || document.querySelector('main [class*="job-details"]');
+    if (panel && findTitleLink(panel)) return panel;
+    for (const heading of document.querySelectorAll('h2, [role="heading"]')) {
+      if (heading.textContent.trim() !== "About the job") continue;
+      for (let el2 = heading.parentElement; el2 && el2 !== document.body; el2 = el2.parentElement) {
+        if (el2.querySelector('button[aria-label^="Dismiss "][aria-label$=" job"]')) break;
+        if (findTitleLink(el2)) return el2;
       }
     }
-    return null;
+    return panel;
   }
-  function getDetailTitle() {
-    const detail = getDetailPanel();
-    if (!detail) return "";
-    const titleLink = detail.querySelector('a[href*="/jobs/view/"], a[href*="currentJobId="]');
-    return titleLink ? titleLink.textContent.trim() : "";
+  function jobIdFromLink(link) {
+    if (!link?.href) return null;
+    const viewMatch = link.href.match(/\/jobs\/view\/(\d+)/);
+    if (viewMatch) return viewMatch[1];
+    try {
+      return new URL(link.href, location.href).searchParams.get("currentJobId");
+    } catch {
+      return null;
+    }
   }
-  function detailMatchesCard(card) {
+  function readDetail() {
+    const panel = getDetailPanel();
+    const link = panel && findTitleLink(panel);
+    const id = jobIdFromLink(link);
+    const title = link?.textContent.trim() || "";
+    const text = panel ? getDetailText() : "";
+    const fingerprint = [id, title, text.trim().slice(0, 200)].filter(Boolean).join("|");
+    return { panel, id, title, text, fingerprint };
+  }
+  function detailMatchesCard(card, detail = readDetail()) {
     const cardId = getCardJobId(card);
-    const detailId = getDetailJobId();
+    const { panel, id: detailId } = detail;
     if (cardId && detailId) return cardId === detailId;
-    const detailTitle = getDetailTitle().toLowerCase();
+    const detailTitle = detail.title.toLowerCase();
     const cardTitle = getJobTitle(card).toLowerCase();
-    return Boolean(detailTitle && cardTitle && detailTitle === cardTitle);
+    if (!detailTitle || detailTitle !== cardTitle) return false;
+    const matches = getJobCards().filter((item) => getJobTitle(item).toLowerCase() === cardTitle);
+    if (matches.length < 2) return true;
+    const header = (panel.innerText || "").split("About the job")[0].slice(0, 500);
+    const located = matches.filter((item) => {
+      const place = cardLocation(item);
+      return place && header.split("\n").some((line) => line.split(/[·•]/)[0].trim() === place);
+    });
+    return located.length === 1 && located[0] === card;
   }
-  function detailPanelHasReposted() {
-    const detail = getDetailPanel();
+  function detailPanelHasReposted(detail = getDetailPanel()) {
     if (!detail) return false;
-    const candidates = detail.querySelectorAll("strong, span");
-    for (const node of candidates) {
-      if (node.children.length > 0) continue;
+    const header = (detail.innerText || "").split("About the job")[0].slice(0, 500);
+    if (/[·•]\s*reposted\s+\d+\s+\w+\s+ago\b/i.test(header)) return true;
+    for (const node of detail.querySelectorAll("strong, span, time, p, h2")) {
+      if (node.matches("h2") && node.textContent.trim() === "About the job") break;
+      if (node.closest("#lj-filter-panel, .lj-badges")) continue;
       const t = node.textContent.trim();
-      if (t.length > 0 && t.length < 80 && t.toLowerCase().startsWith("reposted")) {
-        if (!node.closest("#lj-filter-panel") && !node.closest(".lj-badges")) return true;
-      }
+      if (t.length < 300 && /(?:^|[·•]\s*)reposted\s+\d+\s+\w+\s+ago\b/i.test(t)) return true;
+      if (!node.children.length && /^reposted$/i.test(t)) return true;
     }
     return false;
   }
@@ -443,11 +471,11 @@
     const article = document.querySelector("article");
     return article ? article.textContent : "";
   }
-  function detailHasNoSponsorship() {
-    return NO_SPONSOR_RE.test(getDetailText());
+  function detailHasNoSponsorship(text) {
+    return NO_SPONSOR_RE.test(text);
   }
-  function detailHasUnpaid() {
-    return UNPAID_RE.test(getDetailText());
+  function detailHasUnpaid(text) {
+    return UNPAID_RE.test(text);
   }
   function detailHasGoodMatch() {
     const ps = document.querySelectorAll("main p, article p");
@@ -458,14 +486,6 @@
       if (GOOD_MATCH_RE.test(t)) return true;
     }
     return false;
-  }
-  function getDetailFingerprint() {
-    const detail = getDetailPanel();
-    if (!detail) return "";
-    const id = getDetailJobId() || "";
-    const title = getDetailTitle();
-    const text = getDetailText().trim().substring(0, 200);
-    return [id, title, text].filter(Boolean).join("|");
   }
 
   // src/jobs/labels.js
@@ -499,33 +519,30 @@
   function clearBadges(card) {
     const target = getVisibleEl(card);
     const badgeTarget = getLastVisibleEl(card);
+    target.classList.remove("lj-card-hidden", "lj-card-dimmed");
     card.querySelectorAll(".lj-badges").forEach((b) => b.remove());
     for (const el2 of [target, badgeTarget]) {
-      if (el2 !== card) {
-        el2.querySelectorAll(".lj-badges").forEach((b) => b.remove());
-        el2.style.borderLeft = "";
-        el2.style.position = "";
-        el2.style.overflow = "";
-      }
+      el2.classList.remove("lj-card-marked");
+      el2.style.removeProperty("--lj-border");
     }
   }
   function applyBadges(card) {
     const reasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-    if (reasons.length === 0) return;
+    if (reasons.length === 0 || state.siftPaused) return;
+    card.dataset.ljFiltered = getBorderReason(reasons);
     const target = getVisibleEl(card);
     const badgeTarget = getLastVisibleEl(card);
     const existing = badgeTarget.querySelector(".lj-badges");
-    if (existing && existing.dataset.r === card.dataset.ljReasons) return;
+    if (existing && existing.dataset.r === card.dataset.ljReasons) {
+      updateVisibility(target, reasons);
+      return;
+    }
     clearBadges(card);
     const borderReason = getBorderReason(reasons);
     const borderColor = BADGE_COLORS[borderReason] || BADGE_RED;
-    target.style.position = "relative";
-    target.style.overflow = "visible";
-    target.style.borderLeft = "3px solid " + borderColor;
-    if (badgeTarget !== target) {
-      badgeTarget.style.position = "relative";
-      badgeTarget.style.overflow = "visible";
-      badgeTarget.style.borderLeft = "3px solid " + borderColor;
+    for (const el2 of [target, badgeTarget]) {
+      el2.classList.add("lj-card-marked");
+      el2.style.setProperty("--lj-border", borderColor);
     }
     const container = document.createElement("div");
     container.className = "lj-badges";
@@ -540,10 +557,25 @@
       container.appendChild(badge);
     });
     badgeTarget.appendChild(container);
-    if (state.cardsHidden) target.classList.add("lj-card-hidden");
-    else if (state.cardsDimmed) target.classList.add("lj-card-dimmed");
+    updateVisibility(target, reasons);
+  }
+  function updateVisibility(target, reasons) {
+    const filterable = reasons.some((reason) => reason !== "goodMatch");
+    target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
+    target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
+  }
+  function syncCardDisplay() {
+    document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
+      if (state.siftPaused) {
+        clearBadges(card);
+        delete card.dataset.ljFiltered;
+      } else {
+        applyBadges(card);
+      }
+    });
   }
   function refreshBadges() {
+    if (state.siftPaused) return;
     clearCardTextCache();
     document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
       const badgeTarget = getLastVisibleEl(card);
@@ -675,41 +707,21 @@
   }
 
   // src/jobs/active.js
-  function getActiveCard() {
+  function getActiveCard(detail = readDetail()) {
     clearCardTextCache();
     const cards = getJobCards();
     if (cards.length === 0) return null;
-    const detailJobId = getDetailJobId();
+    const detailJobId = detail.id;
     if (detailJobId) {
       for (const card of cards) {
         if (getCardJobId(card) === detailJobId) return card;
       }
     }
-    const renderedDetailTitle = getDetailTitle();
-    if (renderedDetailTitle) {
-      const detailTitle = renderedDetailTitle.toLowerCase();
-      if (detailTitle) {
-        let exactMatch = null;
-        let bestCard = null;
-        let bestDiff = Infinity;
-        for (const card of cards) {
-          const cardTitle = getJobTitle(card).toLowerCase();
-          if (!cardTitle) continue;
-          if (cardTitle === detailTitle) {
-            exactMatch = card;
-            break;
-          }
-          if (detailTitle.includes(cardTitle) || cardTitle.includes(detailTitle)) {
-            const diff = Math.abs(cardTitle.length - detailTitle.length);
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              bestCard = card;
-            }
-          }
-        }
-        if (exactMatch) return exactMatch;
-        if (bestCard) return bestCard;
-      }
+    const title = detail.title.toLowerCase();
+    if (title) {
+      return cards.find(
+        (card) => getJobTitle(card).toLowerCase() === title && detailMatchesCard(card, detail)
+      ) || null;
     }
     const urlMatch = location.href.match(/currentJobId=(\d+)/);
     if (urlMatch) {
@@ -747,17 +759,17 @@
       })
     );
   }
-  function checkDetailForCard(card, { renderLists: renderLists2 }) {
-    if (!detailMatchesCard(card)) return false;
+  function checkDetailForCard(card, { renderLists: renderLists2 }, detail = readDetail()) {
+    if (!detailMatchesCard(card, detail)) return false;
     let labeled = false;
-    if (detailPanelHasReposted()) {
+    if (detailPanelHasReposted(detail.panel)) {
       labeled = labelCard(card, "reposted") || labeled;
     }
-    if (state.sponsorCheckEnabled && detailHasNoSponsorship()) {
+    if (state.sponsorCheckEnabled && detailHasNoSponsorship(detail.text)) {
       labeled = labelCard(card, "noSponsor") || labeled;
       if (state.autoSkipDetected) autoSkipCompany(card, "noSponsor", { renderLists: renderLists2, showToast });
     }
-    if (state.unpaidCheckEnabled && detailHasUnpaid()) {
+    if (state.unpaidCheckEnabled && detailHasUnpaid(detail.text)) {
       labeled = labelCard(card, "unpaid") || labeled;
       if (state.autoSkipDetected) autoSkipCompany(card, "unpaid", { renderLists: renderLists2, showToast });
     }
@@ -767,13 +779,14 @@
     return labeled;
   }
   function checkDetailPanel({ renderLists: renderLists2 }) {
-    const fingerprint = getDetailFingerprint();
+    const detail = readDetail();
+    const { fingerprint } = detail;
     if (!fingerprint) return;
-    const activeCard = getActiveCard();
+    const activeCard = getActiveCard(detail);
     if (!activeCard) return;
     if (fingerprint !== state.lastDetailText) {
       state.lastDetailText = fingerprint;
-      const labeled = checkDetailForCard(activeCard, { renderLists: renderLists2 });
+      const labeled = checkDetailForCard(activeCard, { renderLists: renderLists2 }, detail);
       if (labeled && !state.scanning) {
         const reasons2 = (activeCard.dataset.ljReasons || "").split(",");
         showToast("Flagged: " + reasons2.map((r) => BADGE_DISPLAY[r] || r).join(", "));
@@ -781,7 +794,7 @@
       return;
     }
     const reasons = (activeCard.dataset.ljReasons || "").split(",");
-    if (!reasons.includes("goodMatch") && detailHasGoodMatch()) {
+    if (!reasons.includes("goodMatch") && detailHasGoodMatch() && detailMatchesCard(activeCard, detail)) {
       labelCard(activeCard, "goodMatch");
       if (!state.scanning) showToast("Flagged: " + BADGE_DISPLAY.goodMatch);
     }
@@ -805,40 +818,55 @@
         clearTimeout(timeout);
         resolve();
       }
-      const observer = new MutationObserver(() => {
-        const current2 = getDetailFingerprint();
-        if (current2 && current2 !== oldFingerprint && detailMatchesCard(card)) settle();
-      });
+      function check() {
+        const detail = readDetail();
+        if (detail.fingerprint && detail.fingerprint !== oldFingerprint && detailMatchesCard(card, detail))
+          settle();
+      }
+      const observer = new MutationObserver(check);
       observer.observe(detailContainer, { childList: true, subtree: true, characterData: true });
       const timeout = setTimeout(settle, timeoutMs);
-      const current = getDetailFingerprint();
-      if (current && current !== oldFingerprint && detailMatchesCard(card)) settle();
+      check();
     });
   }
+  var incomplete = /* @__PURE__ */ new WeakSet();
+  function needsScan(card) {
+    return !state.scannedCards.has(card) && (!card.dataset.ljReasons || card.dataset.ljReasons === "goodMatch") && (incomplete.has(card) || !cardHasViewedText(card));
+  }
   async function autoScanCards({ renderLists: renderLists2 }) {
+    if (state.siftPaused) {
+      showToast("Resume Sift to scan jobs");
+      return;
+    }
     if (state.scanning) {
       state.scanAbort = true;
       return;
     }
+    let checked = 0;
     state.scanning = true;
     state.scanAbort = false;
     try {
       const cards = getJobCards();
-      const toScan = cards.filter((c) => !state.scannedCards.has(c) && !c.dataset.ljReasons);
-      const total2 = toScan.length;
-      updateScanButton("Scanning 0/" + total2 + "...", 0);
+      const toScan = cards.filter(needsScan);
+      const total = toScan.length;
+      updateScanButton("Scanning 0/" + total + "...", 0);
       for (let i = 0; i < toScan.length; i++) {
         if (state.scanAbort) break;
         const card = toScan[i];
-        if (card.dataset.ljReasons) continue;
-        updateScanButton("Scanning " + (i + 1) + "/" + total2 + "...", (i + 1) / total2 * 100);
-        const oldFp = getDetailFingerprint();
+        if (!needsScan(card)) continue;
+        updateScanButton("Scanning " + (i + 1) + "/" + total + "...", (i + 1) / total * 100);
+        const oldFp = readDetail().fingerprint;
+        incomplete.add(card);
         clickCard(card);
         await waitForDetailChange(card, oldFp);
         await sleep(POST_LOAD_SETTLE_MS);
-        if (detailMatchesCard(card)) {
-          checkDetailForCard(card, { renderLists: renderLists2 });
+        if (state.scanAbort) break;
+        const detail = readDetail();
+        if (detailMatchesCard(card, detail)) {
+          checkDetailForCard(card, { renderLists: renderLists2 }, detail);
+          incomplete.delete(card);
           state.scannedCards.add(card);
+          checked++;
         }
         if (i < toScan.length - 1 && !state.scanAbort) {
           await sleep(SCAN_DELAY_MS);
@@ -851,14 +879,8 @@
     state.scanning = false;
     state.scanAbort = false;
     setTimeout(refreshBadges, POST_SCAN_REFRESH_MS);
-    const flagged = getJobCards().filter((c) => c.dataset.ljReasons).length;
-    showScanDone(flagged);
-    let total = 0;
-    try {
-      total = getJobCards().filter((c) => state.scannedCards.has(c)).length;
-    } catch {
-    }
-    if (total > 0) incrementStat("jobsScanned", total);
+    showScanDone(getJobCards());
+    if (checked) incrementStat("jobsScanned", checked);
   }
   function updateScanButton(text, progress) {
     const btn = state.ui.scanBtn;
@@ -881,14 +903,20 @@
       if (bar) bar.remove();
     }
   }
-  function showScanDone(flagged) {
+  function showScanDone(cards) {
     const btn = state.ui.scanBtn;
     if (!btn) return;
+    const unchecked = cards.filter(needsScan).length;
+    if (!cards.length || unchecked) {
+      updateScanButton();
+      if (unchecked) btn.textContent = `Retry scan \u2014 ${unchecked} unchecked`;
+      return;
+    }
     btn.classList.remove("scanning");
     btn.classList.add("scan-done");
     const bar = btn.querySelector(".lj-scan-progress");
     if (bar) bar.remove();
-    btn.textContent = flagged === 0 ? "Scan complete \u2014 all clear" : "Scan complete \u2014 " + flagged + " flagged";
+    btn.textContent = "Scan complete \u2713";
   }
 
   // src/jobs/panel.js
@@ -971,6 +999,7 @@
       // Dimmed / hidden card styles
       ".lj-card-dimmed{opacity:0.35 !important;transition:opacity 0.2s}",
       ".lj-card-hidden{display:none !important}",
+      ".lj-card-marked{position:relative;overflow:visible;border-left:3px solid var(--lj-border)}",
       ".lj-card-dimmed:hover{opacity:0.7 !important}",
       // Card flagged: ensure positioning context for the badge container.
       // Border color is set inline per-reason in applyBadges (red for negative, green for goodMatch).
@@ -1163,10 +1192,7 @@
       undo: () => {
         const idx = state.skippedCompanies.lastIndexOf(name);
         if (idx === -1) return;
-        state.skippedCompanies.splice(idx, 1);
-        saveValue("skippedCompanies", state.skippedCompanies);
-        renderLists();
-        refilterAll();
+        removeFromList("company", idx);
       }
     });
   }
@@ -1333,7 +1359,7 @@
         filterJobCards();
         checkDetailPanel({ renderLists });
         if (!state.hasSeenIntro) {
-          showToast("Click Scan Jobs to filter all visible listings");
+          showToast("Scan Jobs checks listings you haven\u2019t viewed");
           state.hasSeenIntro = true;
           saveValue("hasSeenIntro", true);
         }
@@ -1384,16 +1410,9 @@
           state.cardsDimmed = active && data.dimFiltered;
           state.cardsHidden = active && data.hideFiltered;
           renderLists();
-          if ("siftPaused" in changes && state.siftPaused) {
-            document.querySelectorAll("[data-lj-reasons]").forEach((c) => {
-              clearBadges(c);
-              delete c.dataset.ljReasons;
-              delete c.dataset.ljFiltered;
-            });
-            state.labeledJobs = /* @__PURE__ */ new Map();
-          }
-          if ("siftPaused" in changes) {
-            document.querySelectorAll(".lj-card-hidden, .lj-card-dimmed").forEach((c) => c.classList.remove("lj-card-hidden", "lj-card-dimmed"));
+          if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes) {
+            if (state.siftPaused && state.scanning) state.scanAbort = true;
+            syncCardDisplay();
           }
           state.processedCards = /* @__PURE__ */ new WeakSet();
           filterJobCards();

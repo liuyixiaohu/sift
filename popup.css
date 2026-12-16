@@ -246,18 +246,6 @@ body {
   display: inline-block;
 }
 
-/* Warning chip: toggle ON, zero matches, page is relevant. The likely
- * cause is a LinkedIn DOM change that broke our selectors. Amber tint +
- * ⚠ glyph; full explanation lives in the `title` attribute on hover. */
-.diag-chip[data-severity="warn"] {
-  color: #B97777;
-  font-weight: 600;
-  cursor: help;
-}
-
-/* User-error chip: zero matches, but the cause is the user's own input
- * (today: an invalid regex). Distinct color from `warn` so the user can
- * see at a glance "fix me" vs. "Sift might be broken". */
 .diag-chip[data-severity="userError"] {
   color: #7B6F4D;
   font-weight: 600;

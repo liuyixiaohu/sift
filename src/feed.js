@@ -1,4 +1,5 @@
-import { SIFT_DEFAULTS, SIFT_STATS_DEFAULTS } from "./shared/defaults.js";
+import { submitStats } from "./shared/stats.js";
+import { SIFT_DEFAULTS } from "./shared/defaults.js";
 import {
   matchesFeedKeyword,
   parsePostAgeDays,
@@ -132,19 +133,7 @@ if (chrome.runtime?.id) {
   function flushStats() {
     const batch = pendingStats;
     pendingStats = {};
-    if (Object.keys(batch).length === 0) return;
-    const statsDefaults = SIFT_STATS_DEFAULTS;
-    chrome.storage.local.get(statsDefaults, (data) => {
-      const today = new Date().toISOString().slice(0, 10);
-      if (data.stats.today !== today) {
-        data.stats = { ...SIFT_STATS_DEFAULTS.stats, today };
-      }
-      for (const [key, count] of Object.entries(batch)) {
-        data.stats[key] = (data.stats[key] || 0) + count;
-        data.statsAllTime[key] = (data.statsAllTime[key] || 0) + count;
-      }
-      chrome.storage.local.set(data);
-    });
+    submitStats(batch, () => pendingStats);
   }
 
   function feedMain() {
@@ -378,8 +367,10 @@ if (chrome.runtime?.id) {
   }
 
   // === Mini status badge (clickable with breakdown) ===
+  let badgeEvents;
   function createMiniBadge() {
     if (!isFeedPage()) {
+      badgeEvents?.abort();
       const existing = feedDoc.getElementById("lj-mini-badge");
       if (existing) existing.remove();
       const tip = feedDoc.getElementById("lj-badge-tip");
@@ -403,11 +394,13 @@ if (chrome.runtime?.id) {
     });
 
     // Close on click outside
+    badgeEvents?.abort();
+    badgeEvents = new AbortController();
     feedDoc.addEventListener("click", (e) => {
       if (!badge.contains(e.target) && !tip.contains(e.target)) {
         tip.classList.remove("visible");
       }
-    });
+    }, { signal: badgeEvents.signal });
 
     updateBadgeCount();
   }
@@ -898,6 +891,7 @@ if (chrome.runtime?.id) {
       // if booting, do nothing — boot() callback will finish init
     } else {
       initialized = false;
+      createMiniBadge(); // Remove the feed badge before losing the iframe reference.
       feedDoc = document;
       if (iframeCheckInterval) clearInterval(iframeCheckInterval);
       if (scanInterval) {

@@ -11,9 +11,7 @@ import {
   detailMatchesCard,
   detailPanelHasReposted,
   getCardJobId,
-  getDetailJobId,
-  getDetailFingerprint,
-  getDetailTitle,
+  readDetail,
   getJobCards,
   getJobTitle,
   getVisibleEl,
@@ -22,7 +20,7 @@ import { autoSkipCompany, labelCard } from "./labels.js";
 import { showToast } from "./toast.js";
 
 // ==================== Get Currently Active Card ====================
-export function getActiveCard() {
+export function getActiveCard(detail = readDetail()) {
   // New tick — invalidate the per-tick cache before the per-card title scan
   // below so a card whose title just changed isn't matched against stale text.
   clearCardTextCache();
@@ -32,41 +30,21 @@ export function getActiveCard() {
   // Prefer the identity rendered inside the detail panel. LinkedIn updates the
   // URL before replacing the old detail DOM, so URL-first matching can assign
   // the previous job's flags to the newly-clicked card.
-  const detailJobId = getDetailJobId();
+  const detailJobId = detail.id;
   if (detailJobId) {
     for (const card of cards) {
       if (getCardJobId(card) === detailJobId) return card;
     }
   }
 
-  // Title-matching fallback:
-  //   1. Exact match (identical titles) preferred
-  //   2. Among substring matches, pick smallest length-diff (avoids superset mismatch)
-  const renderedDetailTitle = getDetailTitle();
-  if (renderedDetailTitle) {
-    const detailTitle = renderedDetailTitle.toLowerCase();
-    if (detailTitle) {
-      let exactMatch = null;
-      let bestCard = null;
-      let bestDiff = Infinity;
-      for (const card of cards) {
-        const cardTitle = getJobTitle(card).toLowerCase();
-        if (!cardTitle) continue;
-        if (cardTitle === detailTitle) {
-          exactMatch = card;
-          break;
-        }
-        if (detailTitle.includes(cardTitle) || cardTitle.includes(detailTitle)) {
-          const diff = Math.abs(cardTitle.length - detailTitle.length);
-          if (diff < bestDiff) {
-            bestDiff = diff;
-            bestCard = card;
-          }
-        }
-      }
-      if (exactMatch) return exactMatch;
-      if (bestCard) return bestCard;
-    }
+  // Use the same identity checks for manual actions and scans.
+  const title = detail.title.toLowerCase();
+  if (title) {
+    return (
+      cards.find(
+        (card) => getJobTitle(card).toLowerCase() === title && detailMatchesCard(card, detail)
+      ) || null
+    );
   }
 
   // URL is a final fallback only when the rendered detail panel exposes no
@@ -116,19 +94,19 @@ export function clickCard(card) {
 // ==================== Detail Panel Checks ====================
 // Scan path passes card reference directly (100% accurate); passive detection uses getActiveCard().
 // `renderLists` is injected so labels.js can poke the panel UI without depending on it.
-export function checkDetailForCard(card, { renderLists }) {
+export function checkDetailForCard(card, { renderLists }, detail = readDetail()) {
   // The caller may hold the intended card while LinkedIn is still showing the
   // previous card's details. Do not classify until both identities agree.
-  if (!detailMatchesCard(card)) return false;
+  if (!detailMatchesCard(card, detail)) return false;
   let labeled = false;
-  if (detailPanelHasReposted()) {
+  if (detailPanelHasReposted(detail.panel)) {
     labeled = labelCard(card, "reposted") || labeled;
   }
-  if (state.sponsorCheckEnabled && detailHasNoSponsorship()) {
+  if (state.sponsorCheckEnabled && detailHasNoSponsorship(detail.text)) {
     labeled = labelCard(card, "noSponsor") || labeled;
     if (state.autoSkipDetected) autoSkipCompany(card, "noSponsor", { renderLists, showToast });
   }
-  if (state.unpaidCheckEnabled && detailHasUnpaid()) {
+  if (state.unpaidCheckEnabled && detailHasUnpaid(detail.text)) {
     labeled = labelCard(card, "unpaid") || labeled;
     if (state.autoSkipDetected) autoSkipCompany(card, "unpaid", { renderLists, showToast });
   }
@@ -142,15 +120,16 @@ export function checkDetailForCard(card, { renderLists }) {
 // fingerprint change, and re-evaluates only goodMatch on stable fingerprints
 // (Premium "Assessing your job match" loads asynchronously after click).
 export function checkDetailPanel({ renderLists }) {
-  const fingerprint = getDetailFingerprint();
+  const detail = readDetail();
+  const { fingerprint } = detail;
   if (!fingerprint) return;
 
-  const activeCard = getActiveCard();
+  const activeCard = getActiveCard(detail);
   if (!activeCard) return;
 
   if (fingerprint !== state.lastDetailText) {
     state.lastDetailText = fingerprint;
-    const labeled = checkDetailForCard(activeCard, { renderLists });
+    const labeled = checkDetailForCard(activeCard, { renderLists }, detail);
     if (labeled && !state.scanning) {
       const reasons = (activeCard.dataset.ljReasons || "").split(",");
       showToast("Flagged: " + reasons.map((r) => BADGE_DISPLAY[r] || r).join(", "));
@@ -160,7 +139,11 @@ export function checkDetailPanel({ renderLists }) {
 
   // Same job still selected — re-check only goodMatch (cheap, async-loading).
   const reasons = (activeCard.dataset.ljReasons || "").split(",");
-  if (!reasons.includes("goodMatch") && detailHasGoodMatch()) {
+  if (
+    !reasons.includes("goodMatch") &&
+    detailHasGoodMatch() &&
+    detailMatchesCard(activeCard, detail)
+  ) {
     labelCard(activeCard, "goodMatch");
     if (!state.scanning) showToast("Flagged: " + BADGE_DISPLAY.goodMatch);
   }

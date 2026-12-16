@@ -1,17 +1,24 @@
 // Sift — background service worker
 
-import { SIFT_DEFAULTS } from "./shared/defaults.js";
+import { getTodayString } from "./shared/stats.js";
+import { SIFT_DEFAULTS, SIFT_STATS_DEFAULTS } from "./shared/defaults.js";
 import { migrate, SCHEMA_VERSION } from "./shared/schema.js";
 
 // === Context menu: "Mute keyword" ===
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.create({
     id: "sift-mute-keyword",
     title: 'Mute "%s" in feed',
     contexts: ["selection"],
     documentUrlPatterns: ["https://www.linkedin.com/*"],
   });
+
+  // A fresh install has no legacy keyword behavior to preserve.
+  if (reason === "install") {
+    chrome.storage.local.set({ schemaVersion: SCHEMA_VERSION });
+    return;
+  }
 
   // Stamp / migrate the schema version on install + on every update so old
   // installs don't have to wait for the popup to open before their stored
@@ -44,8 +51,32 @@ chrome.contextMenus.onClicked.addListener((info) => {
   );
 });
 
-// === Extension icon badge ===
-// Badge was disabled in favor of in-page mini-badge.
-// Keeping the message listener as a no-op so content scripts don't error.
+// Only the worker applies counter increments. Serialize the entire read/update/write
+// so two tabs cannot overwrite one another with stale copies of the counters.
+let writes = Promise.resolve();
 
-chrome.runtime.onMessage.addListener(() => {});
+async function applyStats(batch) {
+  const { stats, statsAllTime } = await chrome.storage.local.get(SIFT_STATS_DEFAULTS);
+  const today = getTodayString();
+  const daily = stats.today === today ? { ...stats } : { ...SIFT_STATS_DEFAULTS.stats, today };
+  const lifetime = { ...statsAllTime };
+  for (const [key, amount] of Object.entries(batch)) {
+    if (!Object.hasOwn(SIFT_STATS_DEFAULTS.statsAllTime, key)) continue;
+    if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+    daily[key] = (daily[key] || 0) + amount;
+    lifetime[key] = (lifetime[key] || 0) + amount;
+  }
+  await chrome.storage.local.set({ stats: daily, statsAllTime: lifetime });
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (message?.type !== "SIFT_STATS") return false;
+  writes = writes.then(() => applyStats(message.batch)).then(
+    () => reply(true),
+    (error) => {
+      console.warn("[Sift] Could not save stats", error);
+      reply(false);
+    }
+  );
+  return true;
+});

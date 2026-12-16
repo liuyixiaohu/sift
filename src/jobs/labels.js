@@ -78,14 +78,11 @@ export function labelCard(card, reason) {
 export function clearBadges(card) {
   const target = getVisibleEl(card);
   const badgeTarget = getLastVisibleEl(card);
+  target.classList.remove("lj-card-hidden", "lj-card-dimmed");
   card.querySelectorAll(".lj-badges").forEach((b) => b.remove());
   for (const el of [target, badgeTarget]) {
-    if (el !== card) {
-      el.querySelectorAll(".lj-badges").forEach((b) => b.remove());
-      el.style.borderLeft = "";
-      el.style.position = "";
-      el.style.overflow = "";
-    }
+    el.classList.remove("lj-card-marked");
+    el.style.removeProperty("--lj-border");
   }
 }
 
@@ -93,14 +90,18 @@ export function clearBadges(card) {
 // avoid display:contents invisibility. Multiple badges stack vertically.
 export function applyBadges(card) {
   const reasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-  if (reasons.length === 0) return;
+  if (reasons.length === 0 || state.siftPaused) return;
+  card.dataset.ljFiltered = getBorderReason(reasons);
 
   const target = getVisibleEl(card);
   const badgeTarget = getLastVisibleEl(card);
 
   // Already has correct badges → skip (cheap idempotency guard).
   const existing = badgeTarget.querySelector(".lj-badges");
-  if (existing && existing.dataset.r === card.dataset.ljReasons) return;
+  if (existing && existing.dataset.r === card.dataset.ljReasons) {
+    updateVisibility(target, reasons);
+    return;
+  }
 
   clearBadges(card);
 
@@ -108,14 +109,9 @@ export function applyBadges(card) {
   const borderReason = getBorderReason(reasons);
   const borderColor = BADGE_COLORS[borderReason] || BADGE_RED;
 
-  target.style.position = "relative";
-  target.style.overflow = "visible";
-  target.style.borderLeft = "3px solid " + borderColor;
-
-  if (badgeTarget !== target) {
-    badgeTarget.style.position = "relative";
-    badgeTarget.style.overflow = "visible";
-    badgeTarget.style.borderLeft = "3px solid " + borderColor;
+  for (const el of [target, badgeTarget]) {
+    el.classList.add("lj-card-marked");
+    el.style.setProperty("--lj-border", borderColor);
   }
 
   const container = document.createElement("div");
@@ -134,13 +130,29 @@ export function applyBadges(card) {
 
   badgeTarget.appendChild(container);
 
-  // Auto-dim or hide newly labeled cards.
-  if (state.cardsHidden) target.classList.add("lj-card-hidden");
-  else if (state.cardsDimmed) target.classList.add("lj-card-dimmed");
+  updateVisibility(target, reasons);
+}
+
+function updateVisibility(target, reasons) {
+  const filterable = reasons.some((reason) => reason !== "goodMatch");
+  target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
+  target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
+}
+
+export function syncCardDisplay() {
+  document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
+    if (state.siftPaused) {
+      clearBadges(card);
+      delete card.dataset.ljFiltered;
+    } else {
+      applyBadges(card);
+    }
+  });
 }
 
 // Restore badges that LinkedIn DOM-replaced.
 export function refreshBadges() {
+  if (state.siftPaused) return;
   // Reset per-tick text cache: getJobKey below calls getJobTitle/getCompanyName,
   // and we want those to reflect any DOM replacement that triggered this pass.
   clearCardTextCache();

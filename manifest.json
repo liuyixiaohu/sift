@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sift",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "Filter your LinkedIn feed, hide ads, and scan jobs for reposts, sponsorship restrictions, unpaid roles, and strong matches.",
   "permissions": ["storage", "contextMenus"],
   "background": {

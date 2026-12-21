@@ -4,9 +4,10 @@
 
 import { SCAN_DELAY_MS } from "./constants.js";
 import { state } from "./state.js";
-import { cardHasViewedText, detailMatchesCard, readDetail, getJobCards } from "./dom.js";
+import { detailMatchesCard, getCardJobId, readDetail, getJobCards } from "./dom.js";
 import { checkDetailForCard, clickCard } from "./active.js";
 import { refreshBadges } from "./labels.js";
+import { hasCachedScan, putCachedReasons } from "./cache.js";
 import { incrementStat } from "./storage.js";
 import { showToast } from "./toast.js";
 
@@ -54,11 +55,20 @@ function waitForDetailChange(card, oldFingerprint, timeoutMs = DETAIL_LOAD_WAIT_
 const incomplete = new WeakSet();
 
 export function needsScan(card) {
-  return (
-    !state.scannedCards.has(card) &&
-    (!card.dataset.ljReasons || card.dataset.ljReasons === "goodMatch") &&
-    (incomplete.has(card) || !cardHasViewedText(card))
-  );
+  if (state.scannedCards.has(card)) return false;
+  if (card.dataset.ljReasons && card.dataset.ljReasons !== "goodMatch") return false;
+  // Persistent cache takes precedence over LinkedIn's Viewed hint. A cached
+  // jobId means Sift already evaluated this listing — badges are restored by
+  // refreshBadges, so re-opening the card would waste a detail-panel load
+  // (and pre-3.3.1 this exact skip-after-reload is the bug that lost badges).
+  const jobId = getCardJobId(card);
+  if (jobId && hasCachedScan(jobId)) return false;
+  // Incomplete retries win over any further gating.
+  if (incomplete.has(card)) return true;
+  // A card LinkedIn marks Viewed with no cache entry is still worth one scan:
+  // user may have opened it before installing Sift or before this release.
+  // That scan writes the cache so subsequent scans legitimately skip it.
+  return true;
 }
 
 export async function autoScanCards({ renderLists }) {
@@ -105,6 +115,15 @@ export async function autoScanCards({ renderLists }) {
         incomplete.delete(card);
         state.scannedCards.add(card);
         checked++;
+        // Always record the scan in the persistent cache — even clean scans
+        // (no reasons). An empty-reasons cache entry still answers "did Sift
+        // look at this job?" with yes, so the next scan skips it after reload.
+        // labelCard() has already written cache entries for any reasons it
+        // added; we only need to seed a clean entry when none exist.
+        const jobId = getCardJobId(card);
+        if (jobId && !hasCachedScan(jobId)) {
+          putCachedReasons(jobId, []);
+        }
       }
 
       if (i < toScan.length - 1 && !state.scanAbort) {

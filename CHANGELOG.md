@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.3.1
+
+Hotfix on top of v3.3.0 — persists scan results across page reloads so Reposted (and other detail-panel badges like No Sponsor, Unpaid, Good Match) don't disappear after refreshing, navigating, or returning to a Jobs search.
+
+### Fixed
+- **Scan results survive page reload.** `labeledJobs` was a memory-only `Map` cleared on every reload, and `needsScan` skipped every card LinkedIn had already marked Viewed. So after a refresh, previously-flagged cards lost their badges and the next scan silently skipped them. A new `src/jobs/cache.js` persists each scan outcome (reasons or clean) keyed by LinkedIn jobId in `chrome.storage.local` (`siftJobCache`). `refreshBadges` restores badges from the cache on page load, refresh, and SPA pagination without re-opening the cards.
+- **Scan no longer opens LinkedIn help tabs.** `clickCard`'s "first `<a>` in the card" fallback could land on an inline help link (e.g. "How AI search works") that LinkedIn now injects into some card layouts, opening a new tab mid-scan. Click targeting now restricts link candidates to LinkedIn job permalinks (`/jobs/view/<id>` or `?currentJobId=…`) and rejects `/help/`, `/learning/`, and cross-origin hrefs. The card's own `div[role="button"]` wrapper remains the fallback, and any help-sounding `aria-label` on it is excluded.
+- **`Viewed`-without-cache cards are still scanned once.** Old behavior skipped every Viewed card unconditionally, so users who had opened listings before installing Sift never got them evaluated. New `needsScan` skips cards present in the persistent cache (regardless of Viewed state) and scans Viewed cards once when they're uncached — then caches the result so later scans stay honest.
+
+### Internal
+- **Bounded cache.** 14-day TTL per entry and a 2,000-entry ceiling; expired entries are dropped on load and oldest-first eviction kicks in when the ceiling is exceeded. Debounced writes (500ms) avoid per-card storage churn during scans.
+- **New tests** cover cache persistence round-trips, badge restoration after DOM replacement, `Viewed`-without-cache scanning, TTL/max-entry pruning, and safe click targeting against help-link fixtures.
+
 ## v3.3.0
 
 - Scan Jobs skips listings marked Viewed. Open a job manually to check it again, or retry incomplete checks on the same page.

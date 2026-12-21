@@ -61,14 +61,16 @@ export function getActiveCard(detail = readDetail()) {
 }
 
 // ==================== Click Card (multi-strategy) ====================
-// Priority: div[role="button"] > card link > visible child > card itself.
+// Priority: safe job-permalink link > card's own role=button wrapper > visible
+// child > card itself. The old "first <a>" fallback accidentally hit
+// LinkedIn's inline help links (e.g. "How AI search works") that LinkedIn
+// now injects into some job-card layouts, opening a new tab mid-scan. We
+// restrict link targets to the job's own permalink shapes.
 // display:contents elements have no layout box, so direct click() may not work.
 export function clickCard(card) {
   if (!card) return;
-  const roleBtn = card.querySelector('div[role="button"]');
-  const link = card.querySelector("a");
-  const visible = getVisibleEl(card);
-  const target = roleBtn || link || (visible !== card ? visible : card);
+  const target = pickClickTarget(card);
+  if (!target) return;
   target.click();
   target.focus();
   target.dispatchEvent(
@@ -89,6 +91,47 @@ export function clickCard(card) {
       cancelable: true,
     })
   );
+}
+
+// Safe click target: prefer links whose href is clearly a LinkedIn job
+// permalink. Falls back to the card's own role=button wrapper, then the first
+// visible child, then the card. Never follows /help/, /learning/, or any
+// cross-origin link — those exist inside job cards on some cohorts (e.g. the
+// "How AI search works" help link) and would open a new tab mid-scan.
+export function pickClickTarget(card) {
+  if (!card) return null;
+  for (const link of card.querySelectorAll("a")) {
+    if (isJobPermalink(link)) return link;
+  }
+  const roleBtn = card.querySelector('div[role="button"]');
+  if (roleBtn && !isHelpLabel(roleBtn.getAttribute("aria-label"))) return roleBtn;
+  const visible = getVisibleEl(card);
+  return visible !== card ? visible : card;
+}
+
+function isJobPermalink(link) {
+  if (!link || !link.href) return false;
+  let url;
+  try {
+    url = new URL(link.href, "https://www.linkedin.com");
+  } catch {
+    return false;
+  }
+  // Reject cross-origin anchors even when the path looks job-like — the host
+  // is the invariant. A LinkedIn job is only ever on linkedin.com.
+  if (url.hostname && url.hostname !== "www.linkedin.com" && url.hostname !== "linkedin.com") {
+    return false;
+  }
+  const path = url.pathname || "";
+  if (/^\/(help|learning|redir|licensing|legal)\b/i.test(path)) return false;
+  if (/\/jobs\/view\/\d+/.test(path)) return true;
+  if (url.searchParams.get("currentJobId")) return true;
+  return false;
+}
+
+function isHelpLabel(label) {
+  if (!label) return false;
+  return /help|learn more|how (ai|this|it) works/i.test(label);
 }
 
 // ==================== Detail Panel Checks ====================

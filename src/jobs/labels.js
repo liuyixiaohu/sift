@@ -12,6 +12,7 @@ import {
   cardHasAppliedText,
   cardHasRepostedText,
   clearCardTextCache,
+  getCardJobId,
   getCompanyName,
   getJobCards,
   getJobKey,
@@ -19,6 +20,7 @@ import {
   getLastVisibleEl,
   getVisibleEl,
 } from "./dom.js";
+import { getCachedReasons, putCachedReasons } from "./cache.js";
 import { incrementStat, saveValue } from "./storage.js";
 import { addUnique, containsWordOf } from "../shared/lists.js";
 
@@ -69,6 +71,13 @@ export function labelCard(card, reason) {
     if (!state.labeledJobs.has(key)) state.labeledJobs.set(key, new Set());
     state.labeledJobs.get(key).add(reason);
   }
+
+  // Persist the latest full reason set to chrome.storage so badges survive
+  // tab reloads and navigation. Only cards with a resolvable LinkedIn jobId
+  // get cached — title/company/location composite keys aren't reliable across
+  // the deduped DOM and would collide for similarly-named roles.
+  const jobId = getCardJobId(card);
+  if (jobId) putCachedReasons(jobId, existing);
 
   applyBadges(card);
   incrementStat("jobsFlagged");
@@ -165,20 +174,30 @@ export function refreshBadges() {
     }
   });
 
-  // 2. data attribute also lost (DOM element fully replaced) → restore from memory.
-  if (state.labeledJobs.size > 0) {
-    getJobCards().forEach((card) => {
-      if (card.dataset.ljReasons) return;
-      const key = getJobKey(card);
-      const reasons = state.labeledJobs.get(key);
-      if (!reasons || reasons.size === 0) return;
-      const arr = [...reasons];
-      card.dataset.ljReasons = arr.join(",");
-      card.dataset.ljFiltered = getBorderReason(arr);
-      applyBadges(card);
-      state.processedCards.add(card); // prevent filterJobCards from re-labeling
-    });
-  }
+  // 2. data attribute also lost (DOM element fully replaced) → restore from
+  //    memory first, then fall back to persistent chrome.storage cache so
+  //    badges come back on tab reload / SPA navigation even before any scan.
+  getJobCards().forEach((card) => {
+    if (card.dataset.ljReasons) return;
+    const key = getJobKey(card);
+    let arr = null;
+    const inMemory = state.labeledJobs.get(key);
+    if (inMemory && inMemory.size > 0) {
+      arr = [...inMemory];
+    } else {
+      const jobId = getCardJobId(card);
+      const cached = jobId ? getCachedReasons(jobId) : null;
+      if (cached && cached.length > 0) {
+        arr = [...cached];
+        if (key) state.labeledJobs.set(key, new Set(arr));
+      }
+    }
+    if (!arr || arr.length === 0) return;
+    card.dataset.ljReasons = arr.join(",");
+    card.dataset.ljFiltered = getBorderReason(arr);
+    applyBadges(card);
+    state.processedCards.add(card); // prevent filterJobCards from re-labeling
+  });
 }
 
 // ==================== Filtering passes ====================

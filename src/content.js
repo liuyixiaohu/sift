@@ -4,7 +4,8 @@
 
 import { isSearchPage, state } from "./jobs/state.js";
 import { loadSettings } from "./jobs/storage.js";
-import { syncCardDisplay, filterJobCards } from "./jobs/labels.js";
+import { syncCardDisplay, filterJobCards, refreshBadges } from "./jobs/labels.js";
+import { loadCache } from "./jobs/cache.js";
 import { createUI, renderLists } from "./jobs/panel.js";
 import { checkDetailPanel } from "./jobs/active.js";
 import {
@@ -24,8 +25,13 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
     if (!isSearchPage()) return;
     try {
       await loadSettings();
+      // Load the persistent scan cache before the first filter pass so
+      // badges for previously-scanned jobs are restored immediately on
+      // page load / refresh — no re-scan needed.
+      await loadCache();
       createUI();
       filterJobCards();
+      refreshBadges();
       checkDetailPanel({ renderLists });
 
       if (!state.hasSeenIntro) {

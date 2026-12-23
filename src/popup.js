@@ -924,6 +924,55 @@ import {
       if (e.key === "Enter") submitKeepKwAdd();
     });
 
+    // Sub-group: area filter. Empty list = off, so nothing changes for users
+    // who never add an area.
+    const jobsAreas = createSubGroup(jobsGroup, "Your areas");
+    jobsAreas.appendChild(
+      createToggle(
+        "Remote jobs count as in your area",
+        settings.allowRemoteAnywhere,
+        function (v) {
+          chrome.storage.local.set({ allowRemoteAnywhere: v });
+        }
+      )
+    );
+
+    let areaAddRow = document.createElement("div");
+    areaAddRow.className = "list-search-row";
+    let areaAddInput = document.createElement("input");
+    areaAddInput.type = "text";
+    areaAddInput.placeholder = "Add areas, e.g. San Francisco Bay Area, Oakland";
+    areaAddInput.className = "list-search-input";
+    let areaAddBtn = document.createElement("button");
+    areaAddBtn.className = "list-add-btn";
+    areaAddBtn.textContent = "+";
+    areaAddRow.appendChild(areaAddInput);
+    areaAddRow.appendChild(areaAddBtn);
+    jobsAreas.appendChild(areaAddRow);
+
+    let renderAreas = createListSection(
+      jobsAreas,
+      "Flag jobs outside these areas",
+      settings.allowedLocations,
+      function (area) {
+        removeCi(settings.allowedLocations, area);
+        chrome.storage.local.set({ allowedLocations: settings.allowedLocations });
+        renderAreas(settings.allowedLocations);
+      }
+    );
+    renderAreas(settings.allowedLocations);
+
+    function submitAreaAdd() {
+      const val = areaAddInput.value.trim();
+      if (!val) return;
+      addToList(val, settings.allowedLocations, "allowedLocations", renderAreas, "area");
+      areaAddInput.value = "";
+    }
+    areaAddBtn.addEventListener("click", submitAreaAdd);
+    areaAddInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") submitAreaAdd();
+    });
+
     container.appendChild(jobsGroup);
 
   }

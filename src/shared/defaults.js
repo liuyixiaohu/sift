@@ -48,6 +48,12 @@ export const SIFT_DEFAULTS = {
   // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
   // Hints never dim or hide a card.
   jobHintsEnabled: false,
+  // Opt-in area filter. Jobs whose listed location matches none of these
+  // (whole word, e.g. "San Francisco Bay Area", "Oakland", "NY") get an
+  // "Outside area" red flag. Empty = feature off, existing behavior.
+  allowedLocations: [],
+  // With an area list set, listings LinkedIn marks Remote count as in-area.
+  allowRemoteAnywhere: true,
 };
 
 export const SIFT_STATS_DEFAULTS = {

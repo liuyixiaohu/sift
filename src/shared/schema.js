@@ -61,6 +61,8 @@ const SCHEMA_TYPES = {
   autoSkipAsk: "boolean",
   autoSkippedCompanies: "string[]",
   jobHintsEnabled: "boolean",
+  allowedLocations: "string[]",
+  allowRemoteAnywhere: "boolean",
 
   // Stats
   stats: "object",
@@ -129,6 +131,7 @@ export function validateImport(data) {
     "skippedTitleKeywords",
     "keepTitleKeywords",
     "autoSkippedCompanies",
+    "allowedLocations",
     "feedKeywords",
   ]) {
     if (Array.isArray(data[k]) && data[k].length > MAX_LIST_LEN) {

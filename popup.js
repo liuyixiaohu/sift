@@ -61,7 +61,13 @@
     autoSkippedCompanies: [],
     // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
     // Hints never dim or hide a card.
-    jobHintsEnabled: false
+    jobHintsEnabled: false,
+    // Opt-in area filter. Jobs whose listed location matches none of these
+    // (whole word, e.g. "San Francisco Bay Area", "Oakland", "NY") get an
+    // "Outside area" red flag. Empty = feature off, existing behavior.
+    allowedLocations: [],
+    // With an area list set, listings LinkedIn marks Remote count as in-area.
+    allowRemoteAnywhere: true
   };
   var SIFT_STATS_DEFAULTS = {
     stats: {
@@ -210,6 +216,8 @@
     autoSkipAsk: "boolean",
     autoSkippedCompanies: "string[]",
     jobHintsEnabled: "boolean",
+    allowedLocations: "string[]",
+    allowRemoteAnywhere: "boolean",
     // Stats
     stats: "object",
     statsAllTime: "object"
@@ -255,6 +263,7 @@
       "skippedTitleKeywords",
       "keepTitleKeywords",
       "autoSkippedCompanies",
+      "allowedLocations",
       "feedKeywords"
     ]) {
       if (Array.isArray(data[k]) && data[k].length > MAX_LIST_LEN) {
@@ -1020,6 +1029,49 @@
       keepAddBtn.addEventListener("click", submitKeepKwAdd);
       keepAddInput.addEventListener("keydown", function(e) {
         if (e.key === "Enter") submitKeepKwAdd();
+      });
+      const jobsAreas = createSubGroup(jobsGroup, "Your areas");
+      jobsAreas.appendChild(
+        createToggle(
+          "Remote jobs count as in your area",
+          settings.allowRemoteAnywhere,
+          function(v) {
+            chrome.storage.local.set({ allowRemoteAnywhere: v });
+          }
+        )
+      );
+      let areaAddRow = document.createElement("div");
+      areaAddRow.className = "list-search-row";
+      let areaAddInput = document.createElement("input");
+      areaAddInput.type = "text";
+      areaAddInput.placeholder = "Add areas, e.g. San Francisco Bay Area, Oakland";
+      areaAddInput.className = "list-search-input";
+      let areaAddBtn = document.createElement("button");
+      areaAddBtn.className = "list-add-btn";
+      areaAddBtn.textContent = "+";
+      areaAddRow.appendChild(areaAddInput);
+      areaAddRow.appendChild(areaAddBtn);
+      jobsAreas.appendChild(areaAddRow);
+      let renderAreas = createListSection(
+        jobsAreas,
+        "Flag jobs outside these areas",
+        settings.allowedLocations,
+        function(area) {
+          removeCi(settings.allowedLocations, area);
+          chrome.storage.local.set({ allowedLocations: settings.allowedLocations });
+          renderAreas(settings.allowedLocations);
+        }
+      );
+      renderAreas(settings.allowedLocations);
+      function submitAreaAdd() {
+        const val = areaAddInput.value.trim();
+        if (!val) return;
+        addToList(val, settings.allowedLocations, "allowedLocations", renderAreas, "area");
+        areaAddInput.value = "";
+      }
+      areaAddBtn.addEventListener("click", submitAreaAdd);
+      areaAddInput.addEventListener("keydown", function(e) {
+        if (e.key === "Enter") submitAreaAdd();
       });
       container.appendChild(jobsGroup);
     }

@@ -39,4 +39,6 @@ export const JOBS_PAGE_SETTING_KEYS = new Set([
   "autoSkipAsk",
   "autoSkippedCompanies",
   "jobHintsEnabled",
+  "allowedLocations",
+  "allowRemoteAnywhere",
 ]);

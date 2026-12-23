@@ -59,6 +59,7 @@ export const BADGE_DISPLAY = {
   noSponsor: "No Sponsor",
   skippedCompany: "Skipped Co.",
   skippedTitle: "Skipped Title",
+  outsideArea: "Outside area",
   unpaid: "Unpaid",
   goodMatch: "Good Match",
   // Opt-in job-description hints (jobHintsEnabled). Never dim or hide.
@@ -68,6 +69,8 @@ export const BADGE_DISPLAY = {
   hintReturnToSchool: "Return to school",
   hintPartTime: "Part-time",
   hintSpring: "Spring",
+  hintRemote: "Remote option",
+  hintTypeConflict: "Type unclear",
 };
 
 // Per-reason colors. Negative signals share the brand rose; positive signals (goodMatch) use brand green.
@@ -81,6 +84,7 @@ export const BADGE_COLORS = {
   noSponsor: BADGE_RED,
   skippedCompany: BADGE_RED,
   skippedTitle: BADGE_RED,
+  outsideArea: BADGE_RED,
   unpaid: BADGE_RED,
   goodMatch: BADGE_GREEN,
   hintSummer: BADGE_AMBER,
@@ -89,6 +93,8 @@ export const BADGE_COLORS = {
   hintReturnToSchool: BADGE_AMBER,
   hintPartTime: BADGE_GREEN,
   hintSpring: BADGE_GREEN,
+  hintRemote: BADGE_GREEN,
+  hintTypeConflict: BADGE_AMBER,
 };
 
 // Fallback hover tooltip per reason. labels.js prefers a specific
@@ -101,12 +107,15 @@ export const BADGE_TOOLTIP = {
   unpaid: "The job description suggests the role is unpaid",
   skippedCompany: "Company is on your Skip Company list",
   skippedTitle: "Title matches one of your Skip Title keywords",
+  outsideArea: "Listed location is outside your areas",
   hintSummer: "Job description mentions a summer internship",
   hintFullTime: "Job description mentions full-time or 40 hours a week",
   hintUndergrad: "Job description asks for current undergraduate students",
   hintReturnToSchool: "Job description asks you to return to school afterwards",
   hintPartTime: "Job description mentions part-time hours",
   hintSpring: "Job description mentions a spring term",
+  hintRemote: "Job description mentions remote work",
+  hintTypeConflict: "LinkedIn's job type and the job description disagree",
 };
 
 // Reasons that label a card without counting as a red flag: they never
@@ -123,15 +132,18 @@ export const BORDER_PRIORITY = [
   "reposted",
   "skippedCompany",
   "skippedTitle",
+  "outsideArea",
   "applied",
   "unpaid",
   "hintSummer",
   "hintFullTime",
   "hintUndergrad",
   "hintReturnToSchool",
+  "hintTypeConflict",
   "goodMatch",
   "hintPartTime",
   "hintSpring",
+  "hintRemote",
 ];
 
 export function getBorderReason(reasons) {

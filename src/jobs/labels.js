@@ -9,6 +9,7 @@ import {
   isFilteringReason,
 } from "./constants.js";
 import { HINT_REASONS } from "./hints.js";
+import { outsideAreaMatch } from "./location.js";
 import { state } from "./state.js";
 import {
   cardHasAppliedText,
@@ -18,6 +19,7 @@ import {
   getCompanyName,
   getJobCards,
   getJobKey,
+  getJobLocation,
   getJobTitle,
   getLastVisibleEl,
   getVisibleEl,
@@ -63,6 +65,14 @@ export function skippedTitleMatch(card) {
   return hit;
 }
 
+// Opt-in area filter (allowedLocations). Same return contract as above.
+export function outsideAreaForCard(card) {
+  if (state.allowedLocations.length === 0) return "";
+  return outsideAreaMatch(getJobLocation(card), state.allowedLocations, {
+    allowRemote: state.allowRemoteAnywhere,
+  });
+}
+
 export function isSkippedCompany(card) {
   return !!skippedCompanyMatch(card);
 }
@@ -96,6 +106,9 @@ export function explainReason(card, reason) {
           : "";
         return `Company matches “${hit}” on your Skip Company list${auto}`;
       }
+    } else if (reason === "outsideArea") {
+      const hit = outsideAreaForCard(card);
+      if (hit) return `Listed as “${hit}”, which isn't in your areas`;
     } else {
       const key = getJobKey(card);
       const detail = key && state.reasonDetails.get(key)?.get(reason);
@@ -331,6 +344,7 @@ export function filterJobCards() {
     }
     syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
     syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
+    syncSkipReason(card, "outsideArea", outsideAreaForCard(card));
 
     if (state.processedCards.has(card)) return;
     state.processedCards.add(card);
@@ -345,6 +359,7 @@ export function refilterAll() {
   cards.forEach((card) => {
     syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
     syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
+    syncSkipReason(card, "outsideArea", outsideAreaForCard(card));
   });
 }
 

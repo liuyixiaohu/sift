@@ -3,7 +3,7 @@
 // detection, observer attachment. All concrete logic lives in src/jobs/*.
 
 import { isSearchPage, state } from "./jobs/state.js";
-import { loadSettings } from "./jobs/storage.js";
+import { applyJobsSettings, jobsSettingDefaults, loadSettings } from "./jobs/storage.js";
 import { syncCardDisplay, filterJobCards, refreshBadges } from "./jobs/labels.js";
 import { loadCache } from "./jobs/cache.js";
 import { createUI, renderLists } from "./jobs/panel.js";
@@ -72,18 +72,7 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
     if (area !== "local") return;
     if (!Object.keys(changes).some((k) => JOBS_PAGE_SETTING_KEYS.has(k))) return;
 
-    chrome.storage.local.get(
-      {
-        siftPaused: false,
-        skippedCompanies: [],
-        skippedTitleKeywords: [],
-        sponsorCheckEnabled: true,
-        unpaidCheckEnabled: true,
-        autoSkipDetected: false,
-        dimFiltered: false,
-        hideFiltered: false,
-      },
-      (data) => {
+    chrome.storage.local.get(jobsSettingDefaults(), (data) => {
         if (chrome.runtime.lastError) {
           console.warn(
             "[Sift] storage.get in onChanged failed:",
@@ -91,23 +80,14 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
           );
           return;
         }
-        const active = !data.siftPaused;
-        state.siftPaused = !!data.siftPaused;
-        state.skippedCompanies = data.skippedCompanies;
-        state.skippedTitleKeywords = data.skippedTitleKeywords;
-        state.sponsorCheckEnabled = data.sponsorCheckEnabled;
-        state.unpaidCheckEnabled = data.unpaidCheckEnabled;
-        // Pause gates auto-skip; otherwise the user's skip list keeps
-        // growing silently while the popup advertises "All filtering
-        // suspended" — that's a quiet liar.
-        state.autoSkipDetected = active && data.autoSkipDetected;
-        // Pause suppresses the visual filter. labelCard short-circuits on
-        // state.siftPaused so new cards stay unmarked; we tear down the
-        // existing decoration below so the page reads as vanilla LinkedIn.
-        state.cardsDimmed = active && data.dimFiltered;
-        state.cardsHidden = active && data.hideFiltered;
+        applyJobsSettings(data);
         renderLists();
-        if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes) {
+        if (
+          "siftPaused" in changes ||
+          "dimFiltered" in changes ||
+          "hideFiltered" in changes ||
+          "jobHintsEnabled" in changes
+        ) {
           if (state.siftPaused && state.scanning) state.scanAbort = true;
           syncCardDisplay();
         }

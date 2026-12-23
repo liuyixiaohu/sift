@@ -34,6 +34,20 @@ export const SIFT_DEFAULTS = {
   hideFiltered: false,
   skippedCompanies: [],
   skippedTitleKeywords: [],
+  // Titles matching any of these never get Skipped Title, even when a skip
+  // keyword also matches (e.g. keep "Product" while skipping "Developer").
+  // Empty = feature off, existing behavior.
+  keepTitleKeywords: [],
+  // When true, a No Sponsor / Unpaid detection asks (toast button) before
+  // auto-adding the company, instead of adding it silently. Only matters
+  // when autoSkipDetected is on. false = existing behavior.
+  autoSkipAsk: false,
+  // Companies that auto-skip added (as opposed to the user). Bookkeeping only,
+  // used to explain Skipped Co. badges and to help clean up the skip list.
+  autoSkippedCompanies: [],
+  // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
+  // Hints never dim or hide a card.
+  jobHintsEnabled: false,
 };
 
 export const SIFT_STATS_DEFAULTS = {

@@ -11,10 +11,11 @@ const TOAST_FADE_MS = 300;
  * Show a transient toast.
  *
  * @param {string} message
- * @param {{ undo?: () => void }} [options]
+ * @param {{ undo?: () => void, action?: { label: string, onClick: () => void } }} [options]
  *   `undo` — when provided, renders an inline "Undo" button. Clicking it
  *   invokes the callback and dismisses the toast immediately. The toast
  *   lingers longer (TOAST_UNDO_VISIBLE_MS) so the user has time to react.
+ *   `action` — same, with a custom button label (e.g. "Skip company").
  */
 export function showToast(message, options = {}) {
   const existing = document.getElementById(TOAST_ID);
@@ -53,9 +54,16 @@ export function showToast(message, options = {}) {
     setTimeout(() => toast.remove(), TOAST_FADE_MS);
   };
 
-  if (typeof options.undo === "function") {
+  const action =
+    typeof options.undo === "function"
+      ? { label: "Undo", onClick: options.undo }
+      : options.action && typeof options.action.onClick === "function"
+        ? options.action
+        : null;
+
+  if (action) {
     const undoBtn = document.createElement("button");
-    undoBtn.textContent = "Undo";
+    undoBtn.textContent = action.label;
     Object.assign(undoBtn.style, {
       background: "none",
       border: "1px solid rgba(250, 247, 242, 0.5)",
@@ -76,7 +84,7 @@ export function showToast(message, options = {}) {
       // memory and disk out of sync. Tell the user instead of pretending
       // the undo worked.
       try {
-        options.undo();
+        action.onClick();
         dismiss();
       } catch (err) {
         console.error("[Sift] Toast undo callback threw:", err);
@@ -84,7 +92,11 @@ export function showToast(message, options = {}) {
         // Re-toast with a more honest message. setTimeout breaks the
         // sync chain so the dismissed toast finishes fading first.
         setTimeout(() => {
-          showToast("Undo failed — your skip list may be out of sync");
+          showToast(
+            action.label === "Undo"
+              ? "Undo failed — your skip list may be out of sync"
+              : "That didn't work — your skip list may be out of sync"
+          );
         }, 0);
       }
     });
@@ -92,6 +104,6 @@ export function showToast(message, options = {}) {
   }
 
   document.body.appendChild(toast);
-  const visibleMs = typeof options.undo === "function" ? TOAST_UNDO_VISIBLE_MS : TOAST_VISIBLE_MS;
+  const visibleMs = action ? TOAST_UNDO_VISIBLE_MS : TOAST_VISIBLE_MS;
   timer = setTimeout(dismiss, visibleMs);
 }

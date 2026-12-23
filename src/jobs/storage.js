@@ -6,6 +6,48 @@ import { state } from "./state.js";
 
 const _defaults = SIFT_DEFAULTS;
 
+// Storage keys (with defaults) the jobs page mirrors into `state`. Shared by
+// the initial load and the popup ↔ page live sync in content.js so the two
+// can't drift.
+export function jobsSettingDefaults() {
+  return {
+    siftPaused: _defaults.siftPaused ?? false,
+    skippedCompanies: _defaults.skippedCompanies || [],
+    skippedTitleKeywords: _defaults.skippedTitleKeywords || [],
+    keepTitleKeywords: _defaults.keepTitleKeywords || [],
+    sponsorCheckEnabled: _defaults.sponsorCheckEnabled ?? true,
+    unpaidCheckEnabled: _defaults.unpaidCheckEnabled ?? true,
+    autoSkipDetected: _defaults.autoSkipDetected ?? false,
+    autoSkipAsk: _defaults.autoSkipAsk ?? false,
+    autoSkippedCompanies: _defaults.autoSkippedCompanies || [],
+    jobHintsEnabled: _defaults.jobHintsEnabled ?? false,
+    dimFiltered: _defaults.dimFiltered ?? false,
+    hideFiltered: _defaults.hideFiltered ?? false,
+  };
+}
+
+// Copy a storage snapshot (shape of jobsSettingDefaults) into `state`.
+export function applyJobsSettings(data) {
+  const active = !data.siftPaused;
+  state.siftPaused = !!data.siftPaused;
+  state.skippedCompanies = data.skippedCompanies;
+  state.skippedTitleKeywords = data.skippedTitleKeywords;
+  state.keepTitleKeywords = data.keepTitleKeywords;
+  state.sponsorCheckEnabled = data.sponsorCheckEnabled;
+  state.unpaidCheckEnabled = data.unpaidCheckEnabled;
+  // Pause gates auto-skip too — otherwise the popup row "All filtering
+  // suspended" silently lies and the user's skip list keeps growing.
+  state.autoSkipDetected = active && data.autoSkipDetected;
+  state.autoSkipAsk = !!data.autoSkipAsk;
+  state.autoSkippedCompanies = data.autoSkippedCompanies;
+  state.jobHintsEnabled = !!data.jobHintsEnabled;
+  // Pause suppresses the visual filter; labelCard short-circuits entirely
+  // when state.siftPaused is true so no badges + no border + no
+  // dim/hide. That's the honest pause semantic.
+  state.cardsDimmed = active && data.dimFiltered;
+  state.cardsHidden = active && data.hideFiltered;
+}
+
 export async function loadSettings() {
   // chrome.storage.local.get can reject in rare cases (corrupted storage,
   // quota issues mid-Chrome-update). Let the caller decide whether to
@@ -13,33 +55,13 @@ export async function loadSettings() {
   // promise rejection silently turning Sift into a no-op on the jobs page
   // (which would look like "extension uninstalled" to the user).
   const data = await chrome.storage.local.get({
-    siftPaused: _defaults.siftPaused ?? false,
-    skippedCompanies: _defaults.skippedCompanies || [],
-    skippedTitleKeywords: _defaults.skippedTitleKeywords || [],
-    sponsorCheckEnabled: _defaults.sponsorCheckEnabled ?? true,
-    unpaidCheckEnabled: _defaults.unpaidCheckEnabled ?? true,
-    autoSkipDetected: _defaults.autoSkipDetected ?? false,
+    ...jobsSettingDefaults(),
     hasSeenIntro: false,
     panelPosition: null,
-    dimFiltered: _defaults.dimFiltered ?? false,
-    hideFiltered: _defaults.hideFiltered ?? false,
   });
-  const active = !data.siftPaused;
-  state.siftPaused = !!data.siftPaused;
-  state.skippedCompanies = data.skippedCompanies;
-  state.skippedTitleKeywords = data.skippedTitleKeywords;
-  state.sponsorCheckEnabled = data.sponsorCheckEnabled;
-  state.unpaidCheckEnabled = data.unpaidCheckEnabled;
-  // Pause gates auto-skip too — otherwise the popup row "All filtering
-  // suspended" silently lies and the user's skip list keeps growing.
-  state.autoSkipDetected = active && data.autoSkipDetected;
+  applyJobsSettings(data);
   state.hasSeenIntro = data.hasSeenIntro;
   state.panelPosition = data.panelPosition;
-  // Pause suppresses the visual filter; labelCard short-circuits entirely
-  // when state.siftPaused is true so no badges + no border + no
-  // dim/hide. That's the honest pause semantic.
-  state.cardsDimmed = active && data.dimFiltered;
-  state.cardsHidden = active && data.hideFiltered;
 }
 
 export function saveValue(key, value) {

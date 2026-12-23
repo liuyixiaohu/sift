@@ -13,6 +13,10 @@ export const state = {
   sponsorCheckEnabled: true,
   unpaidCheckEnabled: true,
   autoSkipDetected: false,
+  keepTitleKeywords: [],
+  autoSkipAsk: false,
+  autoSkippedCompanies: [],
+  jobHintsEnabled: false,
   cardsDimmed: false,
   cardsHidden: false,
 
@@ -24,6 +28,17 @@ export const state = {
 
   // jobKey → Set<reason>. Survives LinkedIn DOM replacements so badges can be restored.
   labeledJobs: new Map(),
+
+  // jobKey → Map<reason, explanation>. In-memory only (not persisted), feeds
+  // the badge hover tooltip with the exact sentence that matched.
+  reasonDetails: new Map(),
+
+  // Lower-cased company names already offered via the "Skip company?" toast
+  // this page session (autoSkipAsk), so a scan doesn't re-ask per listing.
+  autoSkipOffered: new Set(),
+  // Set when that toast was just shown, so the generic "Flagged:" toast for
+  // the same click doesn't immediately replace it.
+  autoSkipToastShown: false,
 
   // Auto-scan state.
   scannedCards: new WeakSet(),

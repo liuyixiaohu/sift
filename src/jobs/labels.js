@@ -6,7 +6,9 @@ import {
   BADGE_RED,
   BADGE_TOOLTIP,
   getBorderReason,
+  isFilteringReason,
 } from "./constants.js";
+import { HINT_REASONS } from "./hints.js";
 import { state } from "./state.js";
 import {
   cardHasAppliedText,
@@ -22,7 +24,7 @@ import {
 } from "./dom.js";
 import { getCachedReasons, putCachedReasons } from "./cache.js";
 import { incrementStat, saveValue } from "./storage.js";
-import { addUnique, containsWordOf } from "../shared/lists.js";
+import { addUnique, containsCi, findWordMatch } from "../shared/lists.js";
 
 // ==================== Skip-list checks ====================
 // Both checks use whole-word matching (containsWordOf) so a skip term matches
@@ -36,21 +38,87 @@ import { addUnique, containsWordOf } from "../shared/lists.js";
 //   skippedTitleKeywords: ["intern"]
 //     matches "Software Intern", "Intern – Frontend"     — yes
 //     matches "Internship Coordinator", "Internal Tools" — no
-export function isSkippedCompany(card) {
+//
+// keepTitleKeywords (opt-in, empty by default) overrides skippedTitleKeywords:
+//   skippedTitleKeywords: ["Developer"], keepTitleKeywords: ["Product"]
+//     "Product Manager Intern - Agentic Developer Platform" — kept
+//     "Developer Advocate"                                 — skipped
+//
+// The *Match helpers return the list entry that matched, "" when the card
+// text is known but nothing matched, or null when the text isn't readable
+// yet (LinkedIn hydrates cards lazily) — callers must not un-label on null.
+export function skippedCompanyMatch(card) {
   const name = getCompanyName(card);
-  if (!name) return false;
-  return containsWordOf(name, state.skippedCompanies);
+  if (!name) return null;
+  return findWordMatch(name, state.skippedCompanies) || "";
+}
+
+export function skippedTitleMatch(card) {
+  if (state.skippedTitleKeywords.length === 0) return "";
+  const title = getJobTitle(card);
+  if (!title) return null;
+  const hit = findWordMatch(title, state.skippedTitleKeywords);
+  if (!hit) return "";
+  if (findWordMatch(title, state.keepTitleKeywords)) return "";
+  return hit;
+}
+
+export function isSkippedCompany(card) {
+  return !!skippedCompanyMatch(card);
 }
 
 export function isSkippedTitle(card) {
-  if (state.skippedTitleKeywords.length === 0) return false;
-  const title = getJobTitle(card);
-  if (!title) return false;
-  return containsWordOf(title, state.skippedTitleKeywords);
+  return !!skippedTitleMatch(card);
+}
+
+// ==================== Explanations (badge hover) ====================
+function rememberDetail(card, reason, detail) {
+  if (!detail) return;
+  const key = getJobKey(card);
+  if (!key) return;
+  if (!state.reasonDetails.has(key)) state.reasonDetails.set(key, new Map());
+  state.reasonDetails.get(key).set(reason, detail);
+}
+
+// Best available explanation for one badge. Skip-list reasons are recomputed
+// from the current lists (always accurate, survives reloads); detail-panel
+// reasons use the sentence captured at detection time when we still have it.
+export function explainReason(card, reason) {
+  try {
+    if (reason === "skippedTitle") {
+      const hit = skippedTitleMatch(card);
+      if (hit) return `Title matches your Skip Title keyword “${hit}”`;
+    } else if (reason === "skippedCompany") {
+      const hit = skippedCompanyMatch(card);
+      if (hit) {
+        const auto = containsCi(state.autoSkippedCompanies, hit)
+          ? " (added automatically after a No Sponsor or Unpaid flag)"
+          : "";
+        return `Company matches “${hit}” on your Skip Company list${auto}`;
+      }
+    } else {
+      const key = getJobKey(card);
+      const detail = key && state.reasonDetails.get(key)?.get(reason);
+      if (detail) return detail;
+    }
+  } catch {
+    // Card text unreadable (detached / mid-replacement) — fall back below.
+  }
+  return BADGE_TOOLTIP[reason] || "";
+}
+
+function isHint(reason) {
+  return HINT_REASONS.includes(reason);
+}
+
+// Reasons to actually draw. Hint badges stay in the data (and cache) but are
+// only shown while jobHintsEnabled is on, so turning the toggle off is clean.
+function visibleReasons(reasons) {
+  return state.jobHintsEnabled ? reasons : reasons.filter((r) => !isHint(r));
 }
 
 // ==================== Label / badge rendering ====================
-export function labelCard(card, reason) {
+export function labelCard(card, reason, detail) {
   // Pause short-circuit: no badges, no border, no incrementStat. The
   // popup advertises "All filtering suspended" so any Sift-painted
   // decoration on cards would contradict that. On unpause, the storage
@@ -58,8 +126,14 @@ export function labelCard(card, reason) {
   // and badges come back.
   if (state.siftPaused) return false;
 
+  rememberDetail(card, reason, detail);
+
   const existing = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-  if (existing.includes(reason)) return false;
+  if (existing.includes(reason)) {
+    // Already labeled; a fresh explanation still updates the tooltip.
+    if (detail) applyBadges(card);
+    return false;
+  }
 
   existing.push(reason);
   card.dataset.ljReasons = existing.join(",");
@@ -80,7 +154,32 @@ export function labelCard(card, reason) {
   if (jobId) putCachedReasons(jobId, existing);
 
   applyBadges(card);
-  incrementStat("jobsFlagged");
+  if (!isHint(reason)) incrementStat("jobsFlagged");
+  return true;
+}
+
+// Remove one reason from a card (memory, cache, DOM). Used when a skip rule
+// no longer applies — a keyword removed, a keep keyword added, an undo.
+export function unlabelCard(card, reason) {
+  if (!card.dataset.ljReasons) return false;
+  const reasons = card.dataset.ljReasons.split(",");
+  const idx = reasons.indexOf(reason);
+  if (idx === -1) return false;
+  reasons.splice(idx, 1);
+  const key = getJobKey(card);
+  if (key && state.labeledJobs.has(key)) state.labeledJobs.get(key).delete(reason);
+  const jobId = getCardJobId(card);
+  if (jobId) putCachedReasons(jobId, reasons);
+  if (reasons.length === 0) {
+    delete card.dataset.ljReasons;
+    delete card.dataset.ljFiltered;
+    if (key) state.labeledJobs.delete(key);
+    clearBadges(card);
+  } else {
+    card.dataset.ljReasons = reasons.join(",");
+    card.dataset.ljFiltered = getBorderReason(reasons);
+    applyBadges(card);
+  }
   return true;
 }
 
@@ -98,16 +197,30 @@ export function clearBadges(card) {
 // Badges and borders are inserted into the visible child (getVisibleEl) to
 // avoid display:contents invisibility. Multiple badges stack vertically.
 export function applyBadges(card) {
-  const reasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-  if (reasons.length === 0 || state.siftPaused) return;
+  const allReasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
+  if (allReasons.length === 0 || state.siftPaused) return;
+  const reasons = visibleReasons(allReasons);
+  if (reasons.length === 0) {
+    // Only hint reasons, and hints are switched off: draw nothing.
+    clearBadges(card);
+    delete card.dataset.ljFiltered;
+    return;
+  }
   card.dataset.ljFiltered = getBorderReason(reasons);
 
   const target = getVisibleEl(card);
   const badgeTarget = getLastVisibleEl(card);
+  const drawn = reasons.join(",");
 
-  // Already has correct badges → skip (cheap idempotency guard).
+  // Already has correct badges → skip (cheap idempotency guard), but refresh
+  // tooltips: an explanation can arrive after the badge (e.g. the user opens
+  // the job and Sift captures the matching sentence).
   const existing = badgeTarget.querySelector(".lj-badges");
-  if (existing && existing.dataset.r === card.dataset.ljReasons) {
+  if (existing && existing.dataset.r === drawn) {
+    existing.querySelectorAll(".lj-badge").forEach((badge) => {
+      const tip = explainReason(card, badge.dataset.reason);
+      if (tip) badge.title = tip;
+    });
     updateVisibility(target, reasons);
     return;
   }
@@ -125,14 +238,15 @@ export function applyBadges(card) {
 
   const container = document.createElement("div");
   container.className = "lj-badges";
-  container.dataset.r = card.dataset.ljReasons;
+  container.dataset.r = drawn;
 
   reasons.forEach((reason) => {
     const badge = document.createElement("span");
     badge.className = "lj-badge";
+    badge.dataset.reason = reason;
     badge.textContent = BADGE_DISPLAY[reason] || reason;
     badge.style.background = BADGE_COLORS[reason] || BADGE_RED;
-    const tip = BADGE_TOOLTIP[reason];
+    const tip = explainReason(card, reason);
     if (tip) badge.title = tip;
     container.appendChild(badge);
   });
@@ -143,7 +257,8 @@ export function applyBadges(card) {
 }
 
 function updateVisibility(target, reasons) {
-  const filterable = reasons.some((reason) => reason !== "goodMatch");
+  // Good Match and hint badges never dim or hide on their own.
+  const filterable = reasons.some(isFilteringReason);
   target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
   target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
 }
@@ -169,7 +284,10 @@ export function refreshBadges() {
   document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
     const badgeTarget = getLastVisibleEl(card);
     const existing = badgeTarget.querySelector(".lj-badges");
-    if (!existing || existing.dataset.r !== card.dataset.ljReasons) {
+    if (
+      !existing ||
+      existing.dataset.r !== visibleReasons(card.dataset.ljReasons.split(",")).join(",")
+    ) {
       applyBadges(card);
     }
   });
@@ -211,12 +329,8 @@ export function filterJobCards() {
     if (!card.dataset.ljReasons?.includes("applied") && cardHasAppliedText(card)) {
       labelCard(card, "applied");
     }
-    if (!card.dataset.ljReasons?.includes("skippedCompany") && isSkippedCompany(card)) {
-      labelCard(card, "skippedCompany");
-    }
-    if (!card.dataset.ljReasons?.includes("skippedTitle") && isSkippedTitle(card)) {
-      labelCard(card, "skippedTitle");
-    }
+    syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
+    syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
 
     if (state.processedCards.has(card)) return;
     state.processedCards.add(card);
@@ -229,21 +343,62 @@ export function refilterAll() {
   clearCardTextCache();
   const cards = getJobCards();
   cards.forEach((card) => {
-    if (isSkippedCompany(card)) labelCard(card, "skippedCompany");
-    if (isSkippedTitle(card)) labelCard(card, "skippedTitle");
+    syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
+    syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
   });
+}
+
+// Add or drop a skip-list reason so the card matches the current lists.
+// `match` comes from skipped*Match: truthy = matched, "" = known no match
+// (drop a stale label, e.g. restored from cache or keyword since removed),
+// null = card text not readable yet (leave as is).
+function syncSkipReason(card, reason, match) {
+  if (state.siftPaused || match === null) return;
+  const has = !!card.dataset.ljReasons?.split(",").includes(reason);
+  if (match && !has) labelCard(card, reason);
+  else if (!match && has) unlabelCard(card, reason);
 }
 
 // Auto-add a company to skippedCompanies (on detection of noSponsor / unpaid
 // when the toggle is on). De-dupes case-insensitively, persists, re-filters,
 // and toasts. The renderLists/showToast callers come from panel.js and are
 // passed in to break the dom→labels→panel cycle.
+//
+// With autoSkipAsk on, nothing is added silently: the flagged job keeps its
+// own badge, and (outside a scan, so the toast isn't instantly replaced) a
+// toast offers a "Skip company" button. Each company is offered once per page.
+// Every company auto-skip adds is also recorded in autoSkippedCompanies so it
+// can be told apart from companies the user added by hand.
 export function autoSkipCompany(card, triggerReason, { renderLists, showToast }) {
   const name = getCompanyName(card);
   if (!name) return;
+  if (containsCi(state.skippedCompanies, name)) return;
+  const label = BADGE_DISPLAY[triggerReason] || triggerReason;
+
+  if (state.autoSkipAsk) {
+    const lower = name.toLowerCase();
+    if (state.scanning || state.autoSkipOffered.has(lower)) return;
+    state.autoSkipOffered.add(lower);
+    state.autoSkipToastShown = true;
+    showToast(name + " flagged " + label, {
+      action: {
+        label: "Skip company",
+        onClick: () => commitAutoSkip(name, label, { renderLists, showToast }),
+      },
+    });
+    return;
+  }
+
+  commitAutoSkip(name, label, { renderLists, showToast });
+}
+
+function commitAutoSkip(name, label, { renderLists, showToast }) {
   if (!addUnique(state.skippedCompanies, name)) return;
   saveValue("skippedCompanies", state.skippedCompanies);
+  if (addUnique(state.autoSkippedCompanies, name)) {
+    saveValue("autoSkippedCompanies", state.autoSkippedCompanies);
+  }
   renderLists();
   refilterAll();
-  showToast("Auto-skipped: " + name + " (" + (BADGE_DISPLAY[triggerReason] || triggerReason) + ")");
+  showToast("Auto-skipped: " + name + " (" + label + ")");
 }

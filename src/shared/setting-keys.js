@@ -35,4 +35,8 @@ export const JOBS_PAGE_SETTING_KEYS = new Set([
   "autoSkipDetected",
   "dimFiltered",
   "hideFiltered",
+  "keepTitleKeywords",
+  "autoSkipAsk",
+  "autoSkippedCompanies",
+  "jobHintsEnabled",
 ]);

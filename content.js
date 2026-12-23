@@ -10,6 +10,10 @@
     sponsorCheckEnabled: true,
     unpaidCheckEnabled: true,
     autoSkipDetected: false,
+    keepTitleKeywords: [],
+    autoSkipAsk: false,
+    autoSkippedCompanies: [],
+    jobHintsEnabled: false,
     cardsDimmed: false,
     cardsHidden: false,
     // Cards already evaluated by filterJobCards (avoid re-scanning content-stable text).
@@ -18,6 +22,15 @@
     lastDetailText: "",
     // jobKey → Set<reason>. Survives LinkedIn DOM replacements so badges can be restored.
     labeledJobs: /* @__PURE__ */ new Map(),
+    // jobKey → Map<reason, explanation>. In-memory only (not persisted), feeds
+    // the badge hover tooltip with the exact sentence that matched.
+    reasonDetails: /* @__PURE__ */ new Map(),
+    // Lower-cased company names already offered via the "Skip company?" toast
+    // this page session (autoSkipAsk), so a scan doesn't re-ask per listing.
+    autoSkipOffered: /* @__PURE__ */ new Set(),
+    // Set when that toast was just shown, so the generic "Flagged:" toast for
+    // the same click doesn't immediately replace it.
+    autoSkipToastShown: false,
     // Auto-scan state.
     scannedCards: /* @__PURE__ */ new WeakSet(),
     scanning: false,
@@ -88,35 +101,65 @@
     dimFiltered: false,
     hideFiltered: false,
     skippedCompanies: [],
-    skippedTitleKeywords: []
+    skippedTitleKeywords: [],
+    // Titles matching any of these never get Skipped Title, even when a skip
+    // keyword also matches (e.g. keep "Product" while skipping "Developer").
+    // Empty = feature off, existing behavior.
+    keepTitleKeywords: [],
+    // When true, a No Sponsor / Unpaid detection asks (toast button) before
+    // auto-adding the company, instead of adding it silently. Only matters
+    // when autoSkipDetected is on. false = existing behavior.
+    autoSkipAsk: false,
+    // Companies that auto-skip added (as opposed to the user). Bookkeeping only,
+    // used to explain Skipped Co. badges and to help clean up the skip list.
+    autoSkippedCompanies: [],
+    // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
+    // Hints never dim or hide a card.
+    jobHintsEnabled: false
   };
 
   // src/jobs/storage.js
   var _defaults = SIFT_DEFAULTS;
-  async function loadSettings() {
-    const data = await chrome.storage.local.get({
+  function jobsSettingDefaults() {
+    return {
       siftPaused: _defaults.siftPaused ?? false,
       skippedCompanies: _defaults.skippedCompanies || [],
       skippedTitleKeywords: _defaults.skippedTitleKeywords || [],
+      keepTitleKeywords: _defaults.keepTitleKeywords || [],
       sponsorCheckEnabled: _defaults.sponsorCheckEnabled ?? true,
       unpaidCheckEnabled: _defaults.unpaidCheckEnabled ?? true,
       autoSkipDetected: _defaults.autoSkipDetected ?? false,
-      hasSeenIntro: false,
-      panelPosition: null,
+      autoSkipAsk: _defaults.autoSkipAsk ?? false,
+      autoSkippedCompanies: _defaults.autoSkippedCompanies || [],
+      jobHintsEnabled: _defaults.jobHintsEnabled ?? false,
       dimFiltered: _defaults.dimFiltered ?? false,
       hideFiltered: _defaults.hideFiltered ?? false
-    });
+    };
+  }
+  function applyJobsSettings(data) {
     const active = !data.siftPaused;
     state.siftPaused = !!data.siftPaused;
     state.skippedCompanies = data.skippedCompanies;
     state.skippedTitleKeywords = data.skippedTitleKeywords;
+    state.keepTitleKeywords = data.keepTitleKeywords;
     state.sponsorCheckEnabled = data.sponsorCheckEnabled;
     state.unpaidCheckEnabled = data.unpaidCheckEnabled;
     state.autoSkipDetected = active && data.autoSkipDetected;
-    state.hasSeenIntro = data.hasSeenIntro;
-    state.panelPosition = data.panelPosition;
+    state.autoSkipAsk = !!data.autoSkipAsk;
+    state.autoSkippedCompanies = data.autoSkippedCompanies;
+    state.jobHintsEnabled = !!data.jobHintsEnabled;
     state.cardsDimmed = active && data.dimFiltered;
     state.cardsHidden = active && data.hideFiltered;
+  }
+  async function loadSettings() {
+    const data = await chrome.storage.local.get({
+      ...jobsSettingDefaults(),
+      hasSeenIntro: false,
+      panelPosition: null
+    });
+    applyJobsSettings(data);
+    state.hasSeenIntro = data.hasSeenIntro;
+    state.panelPosition = data.panelPosition;
   }
   function saveValue(key, value) {
     chrome.storage.local.set({ [key]: value });
@@ -145,6 +188,17 @@
     list.push(item);
     return true;
   }
+  function removeCi(list, item) {
+    if (!list || typeof item !== "string") return 0;
+    const lower = item.toLowerCase();
+    const before = list.length;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (typeof list[i] === "string" && list[i].toLowerCase() === lower) {
+        list.splice(i, 1);
+      }
+    }
+    return before - list.length;
+  }
   function escapeRegex(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -153,15 +207,93 @@
     if (haystack.length === 0 || needle.length === 0) return false;
     return new RegExp(`(?<!\\w)${escapeRegex(needle)}(?!\\w)`, "i").test(haystack);
   }
-  function containsWordOf(text, list) {
-    if (!list || list.length === 0) return false;
-    if (typeof text !== "string" || text.length === 0) return false;
-    return list.some((item) => matchesWholeWord(text, item));
+  function findWordMatch(text, list) {
+    if (!list || list.length === 0) return null;
+    if (typeof text !== "string" || text.length === 0) return null;
+    for (const item of list) {
+      if (matchesWholeWord(text, item)) return item;
+    }
+    return null;
   }
 
   // src/shared/matching.js
   function keywordsToRegex(keywords) {
     return new RegExp(keywords.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i");
+  }
+
+  // src/jobs/hints.js
+  var SNIPPET_RADIUS = 60;
+  function snippetAround(text, index, length, radius = SNIPPET_RADIUS) {
+    if (typeof text !== "string" || index < 0) return "";
+    const start = Math.max(0, index - radius);
+    const end = Math.min(text.length, index + length + radius);
+    const body = text.slice(start, end).replace(/\s+/g, " ").trim();
+    return (start > 0 ? "\u2026" : "") + body + (end < text.length ? "\u2026" : "");
+  }
+  function explainMatch(re, text) {
+    if (typeof text !== "string" || !text) return null;
+    const m = re.exec(text);
+    if (!m) return null;
+    return `Matched \u201C${m[0]}\u201D in: ${snippetAround(text, m.index, m[0].length)}`;
+  }
+  var YEAR = "20\\d{2}";
+  var HINT_RULES = [
+    {
+      reason: "hintSummer",
+      re: new RegExp(
+        [
+          `\\bsummer\\s+(?:${YEAR}\\s+)?(?:intern(?:ship)?s?|program|co-?op)\\b`,
+          `\\b(?:intern(?:ship)?|co-?op)\\s*[-\u2013,(]?\\s*summer\\b`,
+          `\\bsummer\\s+${YEAR}\\b`,
+          `\\b(?:10|11|12)[-\\s]weeks?\\s+(?:paid\\s+)?(?:summer\\s+)?(?:internship|program)\\b`
+        ].join("|"),
+        "i"
+      )
+    },
+    {
+      reason: "hintFullTime",
+      re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b/i
+    },
+    {
+      reason: "hintUndergrad",
+      re: /\b(?:pursuing|enrolled\s+in|working\s+towards?|candidate\s+for)\s+(?:a|an|your)?\s*(?:bachelor'?s|undergraduate|B\.?S\.?|B\.?A\.?)(?=[\s,.;)]|$)|\brising\s+(?:sophomore|junior|senior)s?\b|\bundergraduate\s+students?\s+only\b/i,
+      // "pursuing a Bachelor's or Master's degree" is open to grad students.
+      reject: (text, m) => /master|mba|graduate|ph\.?\s?d/i.test(
+        text.slice(m.index + m[0].length, m.index + m[0].length + 60)
+      )
+    },
+    {
+      reason: "hintReturnToSchool",
+      re: /\breturn(?:ing)?\s+to\s+(?:school|campus|(?:your|an?|their)\s+(?:academic\s+)?(?:program|studies|degree(?:\s+program)?))\b|\bcontinu(?:e|ing)\s+(?:your\s+|their\s+)?(?:studies|education|enrollment)\s+(?:after|following)\b/i
+    },
+    {
+      reason: "hintPartTime",
+      re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i
+    },
+    {
+      reason: "hintSpring",
+      re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i")
+    }
+  ];
+  var HINT_REASONS = HINT_RULES.map((r) => r.reason);
+  function detectJobHints(text) {
+    if (typeof text !== "string" || !text) return [];
+    const out = [];
+    for (const rule of HINT_RULES) {
+      const re = new RegExp(rule.re.source, "gi");
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (!rule.reject || !rule.reject(text, m)) {
+          out.push({
+            reason: rule.reason,
+            detail: `Matched \u201C${m[0]}\u201D in: ${snippetAround(text, m.index, m[0].length)}`
+          });
+          break;
+        }
+        if (m[0].length === 0) re.lastIndex++;
+      }
+    }
+    return out;
   }
 
   // src/jobs/constants.js
@@ -214,10 +346,18 @@
     skippedCompany: "Skipped Co.",
     skippedTitle: "Skipped Title",
     unpaid: "Unpaid",
-    goodMatch: "Good Match"
+    goodMatch: "Good Match",
+    // Opt-in job-description hints (jobHintsEnabled). Never dim or hide.
+    hintSummer: "Summer",
+    hintFullTime: "Full-time",
+    hintUndergrad: "Undergrad",
+    hintReturnToSchool: "Return to school",
+    hintPartTime: "Part-time",
+    hintSpring: "Spring"
   };
   var BADGE_RED = "#D9797B";
   var BADGE_GREEN = "#5a8a6e";
+  var BADGE_AMBER = "#B8893B";
   var BADGE_COLORS = {
     reposted: BADGE_RED,
     applied: BADGE_RED,
@@ -225,11 +365,33 @@
     skippedCompany: BADGE_RED,
     skippedTitle: BADGE_RED,
     unpaid: BADGE_RED,
-    goodMatch: BADGE_GREEN
+    goodMatch: BADGE_GREEN,
+    hintSummer: BADGE_AMBER,
+    hintFullTime: BADGE_AMBER,
+    hintUndergrad: BADGE_AMBER,
+    hintReturnToSchool: BADGE_AMBER,
+    hintPartTime: BADGE_GREEN,
+    hintSpring: BADGE_GREEN
   };
   var BADGE_TOOLTIP = {
-    goodMatch: "Job match is high, review match details"
+    goodMatch: "Job match is high, review match details",
+    reposted: "LinkedIn marks this listing as reposted",
+    applied: "LinkedIn shows you already applied",
+    noSponsor: "The job description mentions no visa sponsorship",
+    unpaid: "The job description suggests the role is unpaid",
+    skippedCompany: "Company is on your Skip Company list",
+    skippedTitle: "Title matches one of your Skip Title keywords",
+    hintSummer: "Job description mentions a summer internship",
+    hintFullTime: "Job description mentions full-time or 40 hours a week",
+    hintUndergrad: "Job description asks for current undergraduate students",
+    hintReturnToSchool: "Job description asks you to return to school afterwards",
+    hintPartTime: "Job description mentions part-time hours",
+    hintSpring: "Job description mentions a spring term"
   };
+  var NON_FILTERING_REASONS = /* @__PURE__ */ new Set(["goodMatch", ...HINT_REASONS]);
+  function isFilteringReason(reason) {
+    return !NON_FILTERING_REASONS.has(reason);
+  }
   var BORDER_PRIORITY = [
     "noSponsor",
     "reposted",
@@ -237,7 +399,13 @@
     "skippedTitle",
     "applied",
     "unpaid",
-    "goodMatch"
+    "hintSummer",
+    "hintFullTime",
+    "hintUndergrad",
+    "hintReturnToSchool",
+    "goodMatch",
+    "hintPartTime",
+    "hintSpring"
   ];
   function getBorderReason(reasons) {
     for (const r of BORDER_PRIORITY) {
@@ -588,21 +756,61 @@
   }
 
   // src/jobs/labels.js
-  function isSkippedCompany(card) {
+  function skippedCompanyMatch(card) {
     const name = getCompanyName(card);
-    if (!name) return false;
-    return containsWordOf(name, state.skippedCompanies);
+    if (!name) return null;
+    return findWordMatch(name, state.skippedCompanies) || "";
   }
-  function isSkippedTitle(card) {
-    if (state.skippedTitleKeywords.length === 0) return false;
+  function skippedTitleMatch(card) {
+    if (state.skippedTitleKeywords.length === 0) return "";
     const title = getJobTitle(card);
-    if (!title) return false;
-    return containsWordOf(title, state.skippedTitleKeywords);
+    if (!title) return null;
+    const hit = findWordMatch(title, state.skippedTitleKeywords);
+    if (!hit) return "";
+    if (findWordMatch(title, state.keepTitleKeywords)) return "";
+    return hit;
   }
-  function labelCard(card, reason) {
+  function rememberDetail(card, reason, detail) {
+    if (!detail) return;
+    const key = getJobKey(card);
+    if (!key) return;
+    if (!state.reasonDetails.has(key)) state.reasonDetails.set(key, /* @__PURE__ */ new Map());
+    state.reasonDetails.get(key).set(reason, detail);
+  }
+  function explainReason(card, reason) {
+    try {
+      if (reason === "skippedTitle") {
+        const hit = skippedTitleMatch(card);
+        if (hit) return `Title matches your Skip Title keyword \u201C${hit}\u201D`;
+      } else if (reason === "skippedCompany") {
+        const hit = skippedCompanyMatch(card);
+        if (hit) {
+          const auto = containsCi(state.autoSkippedCompanies, hit) ? " (added automatically after a No Sponsor or Unpaid flag)" : "";
+          return `Company matches \u201C${hit}\u201D on your Skip Company list${auto}`;
+        }
+      } else {
+        const key = getJobKey(card);
+        const detail = key && state.reasonDetails.get(key)?.get(reason);
+        if (detail) return detail;
+      }
+    } catch {
+    }
+    return BADGE_TOOLTIP[reason] || "";
+  }
+  function isHint(reason) {
+    return HINT_REASONS.includes(reason);
+  }
+  function visibleReasons(reasons) {
+    return state.jobHintsEnabled ? reasons : reasons.filter((r) => !isHint(r));
+  }
+  function labelCard(card, reason, detail) {
     if (state.siftPaused) return false;
+    rememberDetail(card, reason, detail);
     const existing = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-    if (existing.includes(reason)) return false;
+    if (existing.includes(reason)) {
+      if (detail) applyBadges(card);
+      return false;
+    }
     existing.push(reason);
     card.dataset.ljReasons = existing.join(",");
     card.dataset.ljFiltered = getBorderReason(existing);
@@ -614,7 +822,29 @@
     const jobId = getCardJobId(card);
     if (jobId) putCachedReasons(jobId, existing);
     applyBadges(card);
-    incrementStat("jobsFlagged");
+    if (!isHint(reason)) incrementStat("jobsFlagged");
+    return true;
+  }
+  function unlabelCard(card, reason) {
+    if (!card.dataset.ljReasons) return false;
+    const reasons = card.dataset.ljReasons.split(",");
+    const idx = reasons.indexOf(reason);
+    if (idx === -1) return false;
+    reasons.splice(idx, 1);
+    const key = getJobKey(card);
+    if (key && state.labeledJobs.has(key)) state.labeledJobs.get(key).delete(reason);
+    const jobId = getCardJobId(card);
+    if (jobId) putCachedReasons(jobId, reasons);
+    if (reasons.length === 0) {
+      delete card.dataset.ljReasons;
+      delete card.dataset.ljFiltered;
+      if (key) state.labeledJobs.delete(key);
+      clearBadges(card);
+    } else {
+      card.dataset.ljReasons = reasons.join(",");
+      card.dataset.ljFiltered = getBorderReason(reasons);
+      applyBadges(card);
+    }
     return true;
   }
   function clearBadges(card) {
@@ -628,13 +858,24 @@
     }
   }
   function applyBadges(card) {
-    const reasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
-    if (reasons.length === 0 || state.siftPaused) return;
+    const allReasons = card.dataset.ljReasons ? card.dataset.ljReasons.split(",") : [];
+    if (allReasons.length === 0 || state.siftPaused) return;
+    const reasons = visibleReasons(allReasons);
+    if (reasons.length === 0) {
+      clearBadges(card);
+      delete card.dataset.ljFiltered;
+      return;
+    }
     card.dataset.ljFiltered = getBorderReason(reasons);
     const target = getVisibleEl(card);
     const badgeTarget = getLastVisibleEl(card);
+    const drawn = reasons.join(",");
     const existing = badgeTarget.querySelector(".lj-badges");
-    if (existing && existing.dataset.r === card.dataset.ljReasons) {
+    if (existing && existing.dataset.r === drawn) {
+      existing.querySelectorAll(".lj-badge").forEach((badge) => {
+        const tip = explainReason(card, badge.dataset.reason);
+        if (tip) badge.title = tip;
+      });
       updateVisibility(target, reasons);
       return;
     }
@@ -647,13 +888,14 @@
     }
     const container = document.createElement("div");
     container.className = "lj-badges";
-    container.dataset.r = card.dataset.ljReasons;
+    container.dataset.r = drawn;
     reasons.forEach((reason) => {
       const badge = document.createElement("span");
       badge.className = "lj-badge";
+      badge.dataset.reason = reason;
       badge.textContent = BADGE_DISPLAY[reason] || reason;
       badge.style.background = BADGE_COLORS[reason] || BADGE_RED;
-      const tip = BADGE_TOOLTIP[reason];
+      const tip = explainReason(card, reason);
       if (tip) badge.title = tip;
       container.appendChild(badge);
     });
@@ -661,7 +903,7 @@
     updateVisibility(target, reasons);
   }
   function updateVisibility(target, reasons) {
-    const filterable = reasons.some((reason) => reason !== "goodMatch");
+    const filterable = reasons.some(isFilteringReason);
     target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
     target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
   }
@@ -681,7 +923,7 @@
     document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
       const badgeTarget = getLastVisibleEl(card);
       const existing = badgeTarget.querySelector(".lj-badges");
-      if (!existing || existing.dataset.r !== card.dataset.ljReasons) {
+      if (!existing || existing.dataset.r !== visibleReasons(card.dataset.ljReasons.split(",")).join(",")) {
         applyBadges(card);
       }
     });
@@ -714,12 +956,8 @@
       if (!card.dataset.ljReasons?.includes("applied") && cardHasAppliedText(card)) {
         labelCard(card, "applied");
       }
-      if (!card.dataset.ljReasons?.includes("skippedCompany") && isSkippedCompany(card)) {
-        labelCard(card, "skippedCompany");
-      }
-      if (!card.dataset.ljReasons?.includes("skippedTitle") && isSkippedTitle(card)) {
-        labelCard(card, "skippedTitle");
-      }
+      syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
+      syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
       if (state.processedCards.has(card)) return;
       state.processedCards.add(card);
       if (cardHasRepostedText(card)) labelCard(card, "reposted");
@@ -729,18 +967,45 @@
     clearCardTextCache();
     const cards = getJobCards();
     cards.forEach((card) => {
-      if (isSkippedCompany(card)) labelCard(card, "skippedCompany");
-      if (isSkippedTitle(card)) labelCard(card, "skippedTitle");
+      syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
+      syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
     });
+  }
+  function syncSkipReason(card, reason, match) {
+    if (state.siftPaused || match === null) return;
+    const has = !!card.dataset.ljReasons?.split(",").includes(reason);
+    if (match && !has) labelCard(card, reason);
+    else if (!match && has) unlabelCard(card, reason);
   }
   function autoSkipCompany(card, triggerReason, { renderLists: renderLists2, showToast: showToast2 }) {
     const name = getCompanyName(card);
     if (!name) return;
+    if (containsCi(state.skippedCompanies, name)) return;
+    const label = BADGE_DISPLAY[triggerReason] || triggerReason;
+    if (state.autoSkipAsk) {
+      const lower = name.toLowerCase();
+      if (state.scanning || state.autoSkipOffered.has(lower)) return;
+      state.autoSkipOffered.add(lower);
+      state.autoSkipToastShown = true;
+      showToast2(name + " flagged " + label, {
+        action: {
+          label: "Skip company",
+          onClick: () => commitAutoSkip(name, label, { renderLists: renderLists2, showToast: showToast2 })
+        }
+      });
+      return;
+    }
+    commitAutoSkip(name, label, { renderLists: renderLists2, showToast: showToast2 });
+  }
+  function commitAutoSkip(name, label, { renderLists: renderLists2, showToast: showToast2 }) {
     if (!addUnique(state.skippedCompanies, name)) return;
     saveValue("skippedCompanies", state.skippedCompanies);
+    if (addUnique(state.autoSkippedCompanies, name)) {
+      saveValue("autoSkippedCompanies", state.autoSkippedCompanies);
+    }
     renderLists2();
     refilterAll();
-    showToast2("Auto-skipped: " + name + " (" + (BADGE_DISPLAY[triggerReason] || triggerReason) + ")");
+    showToast2("Auto-skipped: " + name + " (" + label + ")");
   }
 
   // src/jobs/toast.js
@@ -781,9 +1046,10 @@
       toast.style.opacity = "0";
       setTimeout(() => toast.remove(), TOAST_FADE_MS);
     };
-    if (typeof options.undo === "function") {
+    const action = typeof options.undo === "function" ? { label: "Undo", onClick: options.undo } : options.action && typeof options.action.onClick === "function" ? options.action : null;
+    if (action) {
       const undoBtn = document.createElement("button");
-      undoBtn.textContent = "Undo";
+      undoBtn.textContent = action.label;
       Object.assign(undoBtn.style, {
         background: "none",
         border: "1px solid rgba(250, 247, 242, 0.5)",
@@ -798,20 +1064,22 @@
       undoBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         try {
-          options.undo();
+          action.onClick();
           dismiss();
         } catch (err) {
           console.error("[Sift] Toast undo callback threw:", err);
           dismiss();
           setTimeout(() => {
-            showToast("Undo failed \u2014 your skip list may be out of sync");
+            showToast(
+              action.label === "Undo" ? "Undo failed \u2014 your skip list may be out of sync" : "That didn't work \u2014 your skip list may be out of sync"
+            );
           }, 0);
         }
       });
       toast.appendChild(undoBtn);
     }
     document.body.appendChild(toast);
-    const visibleMs = typeof options.undo === "function" ? TOAST_UNDO_VISIBLE_MS : TOAST_VISIBLE_MS;
+    const visibleMs = action ? TOAST_UNDO_VISIBLE_MS : TOAST_VISIBLE_MS;
     timer = setTimeout(dismiss, visibleMs);
   }
 
@@ -904,15 +1172,20 @@
       labeled = labelCard(card, "reposted") || labeled;
     }
     if (state.sponsorCheckEnabled && detailHasNoSponsorship(detail.text)) {
-      labeled = labelCard(card, "noSponsor") || labeled;
+      labeled = labelCard(card, "noSponsor", explainMatch(NO_SPONSOR_RE, detail.text)) || labeled;
       if (state.autoSkipDetected) autoSkipCompany(card, "noSponsor", { renderLists: renderLists2, showToast });
     }
     if (state.unpaidCheckEnabled && detailHasUnpaid(detail.text)) {
-      labeled = labelCard(card, "unpaid") || labeled;
+      labeled = labelCard(card, "unpaid", explainMatch(UNPAID_RE, detail.text)) || labeled;
       if (state.autoSkipDetected) autoSkipCompany(card, "unpaid", { renderLists: renderLists2, showToast });
     }
     if (detailHasGoodMatch()) {
       labeled = labelCard(card, "goodMatch") || labeled;
+    }
+    if (state.jobHintsEnabled) {
+      for (const hint of detectJobHints(detail.text)) {
+        labeled = labelCard(card, hint.reason, hint.detail) || labeled;
+      }
     }
     return labeled;
   }
@@ -925,7 +1198,9 @@
     if (fingerprint !== state.lastDetailText) {
       state.lastDetailText = fingerprint;
       const labeled = checkDetailForCard(activeCard, { renderLists: renderLists2 }, detail);
-      if (labeled && !state.scanning) {
+      const asked = state.autoSkipToastShown;
+      state.autoSkipToastShown = false;
+      if (labeled && !state.scanning && !asked) {
         const reasons2 = (activeCard.dataset.ljReasons || "").split(",");
         showToast("Flagged: " + reasons2.map((r) => BADGE_DISPLAY[r] || r).join(", "));
       }
@@ -970,7 +1245,9 @@
   var incomplete = /* @__PURE__ */ new WeakSet();
   function needsScan(card) {
     if (state.scannedCards.has(card)) return false;
-    if (card.dataset.ljReasons && card.dataset.ljReasons !== "goodMatch") return false;
+    if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isFilteringReason)) {
+      return false;
+    }
     const jobId = getCardJobId(card);
     if (jobId && hasCachedScan(jobId)) return false;
     if (incomplete.has(card)) return true;
@@ -1153,7 +1430,7 @@
       "[data-lj-filtered]{position:relative !important;overflow:visible !important}",
       // Badge container
       ".lj-badges{position:absolute !important;left:0 !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;gap:2px !important;pointer-events:none !important}",
-      ".lj-badge{font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
+      ".lj-badge{pointer-events:auto !important;cursor:help !important;font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
       // Responsive breakpoints
       "@media(max-width:1024px){#lj-filter-panel{font-size:12.5px}.lj-header h3{font-size:13.5px}}",
       "@media(max-width:768px){#lj-filter-panel{font-size:12px}.lj-header h3{font-size:13px}.lj-body{padding:10px 12px;max-height:clamp(200px,50vh,60vh)}.lj-add button{padding:6px 8px;font-size:11px}}",
@@ -1374,26 +1651,14 @@
     const list = type === "company" ? state.skippedCompanies : state.skippedTitleKeywords;
     const key = type === "company" ? "skippedCompanies" : "skippedTitleKeywords";
     const reason = type === "company" ? "skippedCompany" : "skippedTitle";
-    list.splice(index, 1);
+    const [removed] = list.splice(index, 1);
     saveValue(key, list);
+    if (type === "company" && removeCi(state.autoSkippedCompanies, removed) > 0) {
+      saveValue("autoSkippedCompanies", state.autoSkippedCompanies);
+    }
     renderLists();
     document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
-      const reasons = card.dataset.ljReasons.split(",");
-      const idx = reasons.indexOf(reason);
-      if (idx === -1) return;
-      reasons.splice(idx, 1);
-      const jobKey = getJobKey(card);
-      if (jobKey && state.labeledJobs.has(jobKey)) state.labeledJobs.get(jobKey).delete(reason);
-      if (reasons.length === 0) {
-        delete card.dataset.ljReasons;
-        delete card.dataset.ljFiltered;
-        if (jobKey) state.labeledJobs.delete(jobKey);
-        clearBadges(card);
-      } else {
-        card.dataset.ljReasons = reasons.join(",");
-        card.dataset.ljFiltered = getBorderReason(reasons);
-        applyBadges(card);
-      }
+      unlabelCard(card, reason);
       state.processedCards.delete(card);
     });
     filterJobCards();
@@ -1491,7 +1756,11 @@
     "unpaidCheckEnabled",
     "autoSkipDetected",
     "dimFiltered",
-    "hideFiltered"
+    "hideFiltered",
+    "keepTitleKeywords",
+    "autoSkipAsk",
+    "autoSkippedCompanies",
+    "jobHintsEnabled"
   ]);
 
   // src/content.js
@@ -1531,16 +1800,7 @@
       if (area !== "local") return;
       if (!Object.keys(changes).some((k) => JOBS_PAGE_SETTING_KEYS.has(k))) return;
       chrome.storage.local.get(
-        {
-          siftPaused: false,
-          skippedCompanies: [],
-          skippedTitleKeywords: [],
-          sponsorCheckEnabled: true,
-          unpaidCheckEnabled: true,
-          autoSkipDetected: false,
-          dimFiltered: false,
-          hideFiltered: false
-        },
+        jobsSettingDefaults(),
         (data) => {
           if (chrome.runtime.lastError) {
             console.warn(
@@ -1549,17 +1809,9 @@
             );
             return;
           }
-          const active = !data.siftPaused;
-          state.siftPaused = !!data.siftPaused;
-          state.skippedCompanies = data.skippedCompanies;
-          state.skippedTitleKeywords = data.skippedTitleKeywords;
-          state.sponsorCheckEnabled = data.sponsorCheckEnabled;
-          state.unpaidCheckEnabled = data.unpaidCheckEnabled;
-          state.autoSkipDetected = active && data.autoSkipDetected;
-          state.cardsDimmed = active && data.dimFiltered;
-          state.cardsHidden = active && data.hideFiltered;
+          applyJobsSettings(data);
           renderLists();
-          if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes) {
+          if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes || "jobHintsEnabled" in changes) {
             if (state.siftPaused && state.scanning) state.scanAbort = true;
             syncCardDisplay();
           }

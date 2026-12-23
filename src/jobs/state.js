@@ -17,6 +17,8 @@ export const state = {
   autoSkipAsk: false,
   autoSkippedCompanies: [],
   jobHintsEnabled: false,
+  allowedLocations: [],
+  allowRemoteAnywhere: true,
   cardsDimmed: false,
   cardsHidden: false,
 

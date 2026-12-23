@@ -3,6 +3,7 @@
 
 import { BADGE_DISPLAY, NO_SPONSOR_RE, UNPAID_RE } from "./constants.js";
 import { detectJobHints, explainMatch } from "./hints.js";
+import { jobTypeHint, pickJobChips } from "./location.js";
 import { state } from "./state.js";
 import {
   clearCardTextCache,
@@ -11,6 +12,7 @@ import {
   detailHasUnpaid,
   detailMatchesCard,
   detailPanelHasReposted,
+  getDetailHeaderTexts,
   getCardJobId,
   readDetail,
   getJobCards,
@@ -159,7 +161,15 @@ export function checkDetailForCard(card, { renderLists }, detail = readDetail())
   }
   // Opt-in hints: informational only (never dim/hide, never auto-skip).
   if (state.jobHintsEnabled) {
-    for (const hint of detectJobHints(detail.text)) {
+    const hints = detectJobHints(detail.text);
+    // LinkedIn's job-type chip, cross-checked with the description. Never a
+    // red flag: validation showed the chip is often vague ("Internship").
+    const typeHint = jobTypeHint(
+      pickJobChips(getDetailHeaderTexts(detail.panel)),
+      hints.map((h) => h.reason)
+    );
+    if (typeHint && !hints.some((h) => h.reason === typeHint.reason)) hints.push(typeHint);
+    for (const hint of hints) {
       labeled = labelCard(card, hint.reason, hint.detail) || labeled;
     }
   }

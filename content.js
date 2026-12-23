@@ -14,6 +14,8 @@
     autoSkipAsk: false,
     autoSkippedCompanies: [],
     jobHintsEnabled: false,
+    allowedLocations: [],
+    allowRemoteAnywhere: true,
     cardsDimmed: false,
     cardsHidden: false,
     // Cards already evaluated by filterJobCards (avoid re-scanning content-stable text).
@@ -115,7 +117,13 @@
     autoSkippedCompanies: [],
     // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
     // Hints never dim or hide a card.
-    jobHintsEnabled: false
+    jobHintsEnabled: false,
+    // Opt-in area filter. Jobs whose listed location matches none of these
+    // (whole word, e.g. "San Francisco Bay Area", "Oakland", "NY") get an
+    // "Outside area" red flag. Empty = feature off, existing behavior.
+    allowedLocations: [],
+    // With an area list set, listings LinkedIn marks Remote count as in-area.
+    allowRemoteAnywhere: true
   };
 
   // src/jobs/storage.js
@@ -132,6 +140,8 @@
       autoSkipAsk: _defaults.autoSkipAsk ?? false,
       autoSkippedCompanies: _defaults.autoSkippedCompanies || [],
       jobHintsEnabled: _defaults.jobHintsEnabled ?? false,
+      allowedLocations: _defaults.allowedLocations || [],
+      allowRemoteAnywhere: _defaults.allowRemoteAnywhere ?? true,
       dimFiltered: _defaults.dimFiltered ?? false,
       hideFiltered: _defaults.hideFiltered ?? false
     };
@@ -148,6 +158,8 @@
     state.autoSkipAsk = !!data.autoSkipAsk;
     state.autoSkippedCompanies = data.autoSkippedCompanies;
     state.jobHintsEnabled = !!data.jobHintsEnabled;
+    state.allowedLocations = data.allowedLocations;
+    state.allowRemoteAnywhere = data.allowRemoteAnywhere !== false;
     state.cardsDimmed = active && data.dimFiltered;
     state.cardsHidden = active && data.hideFiltered;
   }
@@ -271,11 +283,15 @@
       re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i
     },
     {
+      reason: "hintRemote",
+      re: /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:option|eligible|friendly|work|role|position|internship|during)\b|\bwork(?:ing)?\s+remotely\b|\bmay\s+be\s+(?:fully\s+)?remote\b/i
+    },
+    {
       reason: "hintSpring",
       re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i")
     }
   ];
-  var HINT_REASONS = HINT_RULES.map((r) => r.reason);
+  var HINT_REASONS = [...HINT_RULES.map((r) => r.reason), "hintTypeConflict"];
   function detectJobHints(text) {
     if (typeof text !== "string" || !text) return [];
     const out = [];
@@ -345,6 +361,7 @@
     noSponsor: "No Sponsor",
     skippedCompany: "Skipped Co.",
     skippedTitle: "Skipped Title",
+    outsideArea: "Outside area",
     unpaid: "Unpaid",
     goodMatch: "Good Match",
     // Opt-in job-description hints (jobHintsEnabled). Never dim or hide.
@@ -353,7 +370,9 @@
     hintUndergrad: "Undergrad",
     hintReturnToSchool: "Return to school",
     hintPartTime: "Part-time",
-    hintSpring: "Spring"
+    hintSpring: "Spring",
+    hintRemote: "Remote option",
+    hintTypeConflict: "Type unclear"
   };
   var BADGE_RED = "#D9797B";
   var BADGE_GREEN = "#5a8a6e";
@@ -364,6 +383,7 @@
     noSponsor: BADGE_RED,
     skippedCompany: BADGE_RED,
     skippedTitle: BADGE_RED,
+    outsideArea: BADGE_RED,
     unpaid: BADGE_RED,
     goodMatch: BADGE_GREEN,
     hintSummer: BADGE_AMBER,
@@ -371,7 +391,9 @@
     hintUndergrad: BADGE_AMBER,
     hintReturnToSchool: BADGE_AMBER,
     hintPartTime: BADGE_GREEN,
-    hintSpring: BADGE_GREEN
+    hintSpring: BADGE_GREEN,
+    hintRemote: BADGE_GREEN,
+    hintTypeConflict: BADGE_AMBER
   };
   var BADGE_TOOLTIP = {
     goodMatch: "Job match is high, review match details",
@@ -381,12 +403,15 @@
     unpaid: "The job description suggests the role is unpaid",
     skippedCompany: "Company is on your Skip Company list",
     skippedTitle: "Title matches one of your Skip Title keywords",
+    outsideArea: "Listed location is outside your areas",
     hintSummer: "Job description mentions a summer internship",
     hintFullTime: "Job description mentions full-time or 40 hours a week",
     hintUndergrad: "Job description asks for current undergraduate students",
     hintReturnToSchool: "Job description asks you to return to school afterwards",
     hintPartTime: "Job description mentions part-time hours",
-    hintSpring: "Job description mentions a spring term"
+    hintSpring: "Job description mentions a spring term",
+    hintRemote: "Job description mentions remote work",
+    hintTypeConflict: "LinkedIn's job type and the job description disagree"
   };
   var NON_FILTERING_REASONS = /* @__PURE__ */ new Set(["goodMatch", ...HINT_REASONS]);
   function isFilteringReason(reason) {
@@ -397,15 +422,18 @@
     "reposted",
     "skippedCompany",
     "skippedTitle",
+    "outsideArea",
     "applied",
     "unpaid",
     "hintSummer",
     "hintFullTime",
     "hintUndergrad",
     "hintReturnToSchool",
+    "hintTypeConflict",
     "goodMatch",
     "hintPartTime",
-    "hintSpring"
+    "hintSpring",
+    "hintRemote"
   ];
   function getBorderReason(reasons) {
     for (const r of BORDER_PRIORITY) {
@@ -414,6 +442,69 @@
     return reasons[0];
   }
   var SCAN_DELAY_MS = 1500;
+
+  // src/jobs/location.js
+  var WORKPLACE_TYPES = ["On-site", "Hybrid", "Remote"];
+  var JOB_TYPES = ["Full-time", "Part-time", "Internship", "Contract", "Temporary"];
+  var LOCATION_SHAPE = /\((?:On-site|Hybrid|Remote)\)\s*$|^Remote\b|,\s*[A-Z]{2}\b|\b(?:Area|Metropolitan|United States|County)\b|,\s*[A-Z][a-z]+/;
+  function looksLikeLocation(line) {
+    return typeof line === "string" && line.length > 0 && line.length < 120 && LOCATION_SHAPE.test(line);
+  }
+  function parseLocationLine(line) {
+    if (typeof line !== "string") return { place: "", workplace: "" };
+    const m = line.match(/^(.*?)\s*\((On-site|Hybrid|Remote)\)\s*$/);
+    if (m) return { place: m[1].trim(), workplace: m[2] };
+    if (/^Remote\b/i.test(line.trim())) return { place: line.trim(), workplace: "Remote" };
+    return { place: line.trim(), workplace: "" };
+  }
+  function outsideAreaMatch(locationLine, allowedAreas, { allowRemote = true } = {}) {
+    if (!Array.isArray(allowedAreas) || allowedAreas.length === 0) return "";
+    if (!looksLikeLocation(locationLine)) return null;
+    const { place, workplace } = parseLocationLine(locationLine);
+    if (allowRemote && workplace === "Remote") return "";
+    if (findWordMatch(place, allowedAreas)) return "";
+    return locationLine.trim();
+  }
+  function pickJobChips(texts) {
+    const wanted = /* @__PURE__ */ new Set([...WORKPLACE_TYPES, ...JOB_TYPES]);
+    const out = [];
+    for (const t of texts || []) {
+      const s = typeof t === "string" ? t.trim() : "";
+      if (wanted.has(s) && !out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+  function jobTypeHint(chips, jdHints) {
+    const type = (chips || []).find((c) => JOB_TYPES.includes(c));
+    if (!type) return null;
+    const jdPart = jdHints.includes("hintPartTime");
+    const jdFull = jdHints.includes("hintFullTime");
+    if (type === "Full-time" && jdPart && !jdFull) {
+      return {
+        reason: "hintTypeConflict",
+        detail: "LinkedIn lists this job as Full-time, but the description mentions part-time hours"
+      };
+    }
+    if (type === "Part-time" && jdFull && !jdPart) {
+      return {
+        reason: "hintTypeConflict",
+        detail: "LinkedIn lists this job as Part-time, but the description mentions full-time hours"
+      };
+    }
+    if (type === "Full-time" && !jdFull && !jdPart) {
+      return {
+        reason: "hintFullTime",
+        detail: "LinkedIn lists this job as Full-time; the description doesn't state hours"
+      };
+    }
+    if (type === "Part-time" && !jdPart && !jdFull) {
+      return {
+        reason: "hintPartTime",
+        detail: "LinkedIn lists this job as Part-time; the description doesn't state hours"
+      };
+    }
+    return null;
+  }
 
   // src/jobs/dom.js
   function getJobCards() {
@@ -512,6 +603,26 @@
       return lines[1] || "";
     }
     return lines.length >= 2 ? lines[1] : "";
+  }
+  function getJobLocation(card) {
+    const lines = getCardTextLines(card);
+    const company = getCompanyName(card);
+    if (!company) return "";
+    const title = titleFromDismissButton(card);
+    let idx = title ? lines.lastIndexOf(title) : -1;
+    idx = idx >= 0 ? lines.indexOf(company, idx + 1) : lines.indexOf(company);
+    return idx >= 0 && idx + 1 < lines.length ? lines[idx + 1] : "";
+  }
+  function getDetailHeaderTexts(panel = getDetailPanel()) {
+    if (!panel) return [];
+    const out = [];
+    for (const node of panel.querySelectorAll("span, li, button, div, strong, p")) {
+      if (node.matches("h2") || node.textContent.trim() === "About the job") break;
+      if (node.children.length > 0 || node.closest("#lj-filter-panel, .lj-badges")) continue;
+      const t = node.textContent.trim();
+      if (t && t.length <= 20) out.push(t);
+    }
+    return out;
   }
   var BADGE_TEXTS = new Set(Object.values(BADGE_DISPLAY));
   var cardTextLinesCache = /* @__PURE__ */ new WeakMap();
@@ -770,6 +881,12 @@
     if (findWordMatch(title, state.keepTitleKeywords)) return "";
     return hit;
   }
+  function outsideAreaForCard(card) {
+    if (state.allowedLocations.length === 0) return "";
+    return outsideAreaMatch(getJobLocation(card), state.allowedLocations, {
+      allowRemote: state.allowRemoteAnywhere
+    });
+  }
   function rememberDetail(card, reason, detail) {
     if (!detail) return;
     const key = getJobKey(card);
@@ -788,6 +905,9 @@
           const auto = containsCi(state.autoSkippedCompanies, hit) ? " (added automatically after a No Sponsor or Unpaid flag)" : "";
           return `Company matches \u201C${hit}\u201D on your Skip Company list${auto}`;
         }
+      } else if (reason === "outsideArea") {
+        const hit = outsideAreaForCard(card);
+        if (hit) return `Listed as \u201C${hit}\u201D, which isn't in your areas`;
       } else {
         const key = getJobKey(card);
         const detail = key && state.reasonDetails.get(key)?.get(reason);
@@ -958,6 +1078,7 @@
       }
       syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
       syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
+      syncSkipReason(card, "outsideArea", outsideAreaForCard(card));
       if (state.processedCards.has(card)) return;
       state.processedCards.add(card);
       if (cardHasRepostedText(card)) labelCard(card, "reposted");
@@ -969,6 +1090,7 @@
     cards.forEach((card) => {
       syncSkipReason(card, "skippedCompany", skippedCompanyMatch(card));
       syncSkipReason(card, "skippedTitle", skippedTitleMatch(card));
+      syncSkipReason(card, "outsideArea", outsideAreaForCard(card));
     });
   }
   function syncSkipReason(card, reason, match) {
@@ -1183,7 +1305,13 @@
       labeled = labelCard(card, "goodMatch") || labeled;
     }
     if (state.jobHintsEnabled) {
-      for (const hint of detectJobHints(detail.text)) {
+      const hints = detectJobHints(detail.text);
+      const typeHint = jobTypeHint(
+        pickJobChips(getDetailHeaderTexts(detail.panel)),
+        hints.map((h) => h.reason)
+      );
+      if (typeHint && !hints.some((h) => h.reason === typeHint.reason)) hints.push(typeHint);
+      for (const hint of hints) {
         labeled = labelCard(card, hint.reason, hint.detail) || labeled;
       }
     }
@@ -1760,7 +1888,9 @@
     "keepTitleKeywords",
     "autoSkipAsk",
     "autoSkippedCompanies",
-    "jobHintsEnabled"
+    "jobHintsEnabled",
+    "allowedLocations",
+    "allowRemoteAnywhere"
   ]);
 
   // src/content.js

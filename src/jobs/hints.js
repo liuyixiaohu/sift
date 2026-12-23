@@ -77,12 +77,18 @@ export const HINT_RULES = [
     re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i,
   },
   {
+    reason: "hintRemote",
+    re: /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:option|eligible|friendly|work|role|position|internship|during)\b|\bwork(?:ing)?\s+remotely\b|\bmay\s+be\s+(?:fully\s+)?remote\b/i,
+  },
+  {
     reason: "hintSpring",
     re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i"),
   },
 ];
 
-export const HINT_REASONS = HINT_RULES.map((r) => r.reason);
+// hintTypeConflict comes from location.js#jobTypeHint (LinkedIn's job type vs
+// the description), not from a description regex, but it is a hint all the same.
+export const HINT_REASONS = [...HINT_RULES.map((r) => r.reason), "hintTypeConflict"];
 
 /**
  * Scan job-description text for hint signals.

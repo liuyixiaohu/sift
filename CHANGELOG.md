@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Both additions are off by default, so nothing changes for existing users until they add an area or turn on job detail hints.
+
+### Added
+- **Your areas** (Controls → Jobs Page → Your areas). Add places like "San Francisco Bay Area" or "Oakland", and jobs whose LinkedIn location matches none of them get a red "Outside area" flag, so Dim or Hide applies. Listings LinkedIn marks Remote count as in-area unless you turn that off. Works from the card itself, no scan needed. Hovering the badge shows the listed location.
+- **Job type cross-check** (part of Job detail hints). LinkedIn's job-type chip (Full-time, Part-time) is compared with the job description: an amber "Type unclear" hint when they disagree, a Full-time hint when LinkedIn says Full-time and the description is silent. "Internship" chips are ignored because they don't describe hours. Never dims.
+- **Remote option hint** (part of Job detail hints). Green badge when the job description mentions remote work, useful when the listed location is elsewhere.
+
 ## v3.4.0
 
 Every new behavior below is off by default. Existing users see the same dimming, hiding, and skipping as before; the only visible change for them is that badge tooltips now explain themselves.

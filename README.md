@@ -36,6 +36,8 @@ Filter your LinkedIn feed and spot jobs worth a closer look.
 - Never Skip Titles With: keywords that override Skip Title Keywords (e.g. keep "Product" while skipping "Developer")
 - Optional: ask before auto-skipping a whole company
 - Optional job detail hints: Summer, Full-time, Undergrad, Return to school, Part-time, Spring. Hints never dim or hide a card.
+- Optional area filter: flag jobs whose LinkedIn location is outside the places you list (remote jobs count as in-area by default)
+- Job detail hints also cross-check LinkedIn's job type with the description and note remote options
 
 ### Page Cleanup
 

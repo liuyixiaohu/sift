@@ -21,6 +21,8 @@ export function jobsSettingDefaults() {
     autoSkipAsk: _defaults.autoSkipAsk ?? false,
     autoSkippedCompanies: _defaults.autoSkippedCompanies || [],
     jobHintsEnabled: _defaults.jobHintsEnabled ?? false,
+    allowedLocations: _defaults.allowedLocations || [],
+    allowRemoteAnywhere: _defaults.allowRemoteAnywhere ?? true,
     dimFiltered: _defaults.dimFiltered ?? false,
     hideFiltered: _defaults.hideFiltered ?? false,
   };
@@ -41,6 +43,8 @@ export function applyJobsSettings(data) {
   state.autoSkipAsk = !!data.autoSkipAsk;
   state.autoSkippedCompanies = data.autoSkippedCompanies;
   state.jobHintsEnabled = !!data.jobHintsEnabled;
+  state.allowedLocations = data.allowedLocations;
+  state.allowRemoteAnywhere = data.allowRemoteAnywhere !== false;
   // Pause suppresses the visual filter; labelCard short-circuits entirely
   // when state.siftPaused is true so no badges + no border + no
   // dim/hide. That's the honest pause semantic.

@@ -136,6 +136,33 @@ export function getCompanyName(card) {
   return lines.length >= 2 ? lines[1] : "";
 }
 
+// The location line sits right after the company line ("Plano, TX (On-site)").
+// Returns "" when the card has no readable location; callers must check
+// looksLikeLocation before trusting it (location.js does).
+export function getJobLocation(card) {
+  const lines = getCardTextLines(card);
+  const company = getCompanyName(card);
+  if (!company) return "";
+  const title = titleFromDismissButton(card);
+  let idx = title ? lines.lastIndexOf(title) : -1;
+  idx = idx >= 0 ? lines.indexOf(company, idx + 1) : lines.indexOf(company);
+  return idx >= 0 && idx + 1 < lines.length ? lines[idx + 1] : "";
+}
+
+// Short leaf texts from the detail panel header (above "About the job"),
+// e.g. "Hybrid", "Internship". Used to read LinkedIn's job-type chips.
+export function getDetailHeaderTexts(panel = getDetailPanel()) {
+  if (!panel) return [];
+  const out = [];
+  for (const node of panel.querySelectorAll("span, li, button, div, strong, p")) {
+    if (node.matches("h2") || node.textContent.trim() === "About the job") break;
+    if (node.children.length > 0 || node.closest("#lj-filter-panel, .lj-badges")) continue;
+    const t = node.textContent.trim();
+    if (t && t.length <= 20) out.push(t);
+  }
+  return out;
+}
+
 // Filter out injected badge text to avoid interfering with title/company detection.
 const BADGE_TEXTS = new Set(Object.values(BADGE_DISPLAY));
 

@@ -747,6 +747,8 @@ import {
       ["Flag No Sponsor jobs", "sponsorCheckEnabled"],
       ["Flag Unpaid jobs", "unpaidCheckEnabled"],
       ["Auto-skip flagged companies", "autoSkipDetected"],
+      ["Ask before auto-skipping a company", "autoSkipAsk"],
+      ["Show job detail hints (Summer, Part-time…)", "jobHintsEnabled"],
     ];
     detectToggles.forEach(function (pair) {
       jobsDetect.appendChild(
@@ -820,7 +822,11 @@ import {
       settings.skippedCompanies,
       function (company) {
         removeCi(settings.skippedCompanies, company);
-        chrome.storage.local.set({ skippedCompanies: settings.skippedCompanies });
+        removeCi(settings.autoSkippedCompanies, company);
+        chrome.storage.local.set({
+          skippedCompanies: settings.skippedCompanies,
+          autoSkippedCompanies: settings.autoSkippedCompanies,
+        });
         renderCompanies(settings.skippedCompanies);
       }
     );
@@ -878,6 +884,44 @@ import {
     titleAddBtn.addEventListener("click", submitTitleKwAdd);
     titleAddInput.addEventListener("keydown", function (e) {
       if (e.key === "Enter") submitTitleKwAdd();
+    });
+
+    // Never-skip title keywords — overrides Skipped Title Keywords. Empty by
+    // default, so existing skip behavior is unchanged until the user adds one.
+    let keepAddRow = document.createElement("div");
+    keepAddRow.className = "list-search-row";
+    let keepAddInput = document.createElement("input");
+    keepAddInput.type = "text";
+    keepAddInput.placeholder = "Never skip titles with… (comma-separated)";
+    keepAddInput.className = "list-search-input";
+    let keepAddBtn = document.createElement("button");
+    keepAddBtn.className = "list-add-btn";
+    keepAddBtn.textContent = "+";
+    keepAddRow.appendChild(keepAddInput);
+    keepAddRow.appendChild(keepAddBtn);
+    jobsLists.appendChild(keepAddRow);
+
+    let renderKeepKw = createListSection(
+      jobsLists,
+      "Never Skip Titles With",
+      settings.keepTitleKeywords,
+      function (kw) {
+        removeCi(settings.keepTitleKeywords, kw);
+        chrome.storage.local.set({ keepTitleKeywords: settings.keepTitleKeywords });
+        renderKeepKw(settings.keepTitleKeywords);
+      }
+    );
+    renderKeepKw(settings.keepTitleKeywords);
+
+    function submitKeepKwAdd() {
+      const val = keepAddInput.value.trim();
+      if (!val) return;
+      addToList(val, settings.keepTitleKeywords, "keepTitleKeywords", renderKeepKw, "keyword");
+      keepAddInput.value = "";
+    }
+    keepAddBtn.addEventListener("click", submitKeepKwAdd);
+    keepAddInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") submitKeepKwAdd();
     });
 
     container.appendChild(jobsGroup);

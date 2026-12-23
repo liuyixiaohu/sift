@@ -4,13 +4,12 @@
 
 import { state } from "./state.js";
 import { saveValue } from "./storage.js";
-import { getCompanyName, getJobKey } from "./dom.js";
-import { applyBadges, clearBadges, filterJobCards, refilterAll } from "./labels.js";
+import { getCompanyName } from "./dom.js";
+import { filterJobCards, refilterAll, unlabelCard } from "./labels.js";
 import { getActiveCard } from "./active.js";
-import { getBorderReason } from "./constants.js";
 import { autoScanCards } from "./scan.js";
 import { showToast } from "./toast.js";
-import { addUnique, containsCi } from "../shared/lists.js";
+import { addUnique, containsCi, removeCi } from "../shared/lists.js";
 
 // ==================== DOM-builder helper ====================
 export function el(tag, attrs, children) {
@@ -106,7 +105,7 @@ function injectStyles() {
     "[data-lj-filtered]{position:relative !important;overflow:visible !important}",
     // Badge container
     ".lj-badges{position:absolute !important;left:0 !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;gap:2px !important;pointer-events:none !important}",
-    ".lj-badge{font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
+    ".lj-badge{pointer-events:auto !important;cursor:help !important;font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
     // Responsive breakpoints
     "@media(max-width:1024px){#lj-filter-panel{font-size:12.5px}.lj-header h3{font-size:13.5px}}",
     "@media(max-width:768px){#lj-filter-panel{font-size:12px}.lj-header h3{font-size:13px}.lj-body{padding:10px 12px;max-height:clamp(200px,50vh,60vh)}.lj-add button{padding:6px 8px;font-size:11px}}",
@@ -372,28 +371,17 @@ function removeFromList(type, index) {
   const list = type === "company" ? state.skippedCompanies : state.skippedTitleKeywords;
   const key = type === "company" ? "skippedCompanies" : "skippedTitleKeywords";
   const reason = type === "company" ? "skippedCompany" : "skippedTitle";
-  list.splice(index, 1);
+  const [removed] = list.splice(index, 1);
   saveValue(key, list);
+  if (type === "company" && removeCi(state.autoSkippedCompanies, removed) > 0) {
+    saveValue("autoSkippedCompanies", state.autoSkippedCompanies);
+  }
   renderLists();
 
-  // Remove this reason from multi-label cards.
+  // Remove this reason from cards it no longer applies to; filterJobCards
+  // below re-adds it to cards still covered by another list entry.
   document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
-    const reasons = card.dataset.ljReasons.split(",");
-    const idx = reasons.indexOf(reason);
-    if (idx === -1) return;
-    reasons.splice(idx, 1);
-    const jobKey = getJobKey(card);
-    if (jobKey && state.labeledJobs.has(jobKey)) state.labeledJobs.get(jobKey).delete(reason);
-    if (reasons.length === 0) {
-      delete card.dataset.ljReasons;
-      delete card.dataset.ljFiltered;
-      if (jobKey) state.labeledJobs.delete(jobKey);
-      clearBadges(card);
-    } else {
-      card.dataset.ljReasons = reasons.join(",");
-      card.dataset.ljFiltered = getBorderReason(reasons);
-      applyBadges(card);
-    }
+    unlabelCard(card, reason);
     state.processedCards.delete(card);
   });
   filterJobCards();

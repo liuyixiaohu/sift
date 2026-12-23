@@ -2,6 +2,7 @@
 // Pure data + a small pure function (getBorderReason). No DOM, no chrome APIs.
 
 import { keywordsToRegex } from "../shared/matching.js";
+import { HINT_REASONS } from "./hints.js";
 
 // Detail-text keyword lists for the No Sponsor / Unpaid detectors.
 export const NO_SPONSOR_KEYWORDS = [
@@ -60,11 +61,20 @@ export const BADGE_DISPLAY = {
   skippedTitle: "Skipped Title",
   unpaid: "Unpaid",
   goodMatch: "Good Match",
+  // Opt-in job-description hints (jobHintsEnabled). Never dim or hide.
+  hintSummer: "Summer",
+  hintFullTime: "Full-time",
+  hintUndergrad: "Undergrad",
+  hintReturnToSchool: "Return to school",
+  hintPartTime: "Part-time",
+  hintSpring: "Spring",
 };
 
 // Per-reason colors. Negative signals share the brand rose; positive signals (goodMatch) use brand green.
 export const BADGE_RED = "#D9797B";
 export const BADGE_GREEN = "#5a8a6e";
+// Caution hints (timing / level signals worth a look, not red flags).
+export const BADGE_AMBER = "#B8893B";
 export const BADGE_COLORS = {
   reposted: BADGE_RED,
   applied: BADGE_RED,
@@ -73,12 +83,38 @@ export const BADGE_COLORS = {
   skippedTitle: BADGE_RED,
   unpaid: BADGE_RED,
   goodMatch: BADGE_GREEN,
+  hintSummer: BADGE_AMBER,
+  hintFullTime: BADGE_AMBER,
+  hintUndergrad: BADGE_AMBER,
+  hintReturnToSchool: BADGE_AMBER,
+  hintPartTime: BADGE_GREEN,
+  hintSpring: BADGE_GREEN,
 };
 
-// Hover tooltip text per reason. Empty = no tooltip.
+// Fallback hover tooltip per reason. labels.js prefers a specific
+// explanation (which keyword, company, or sentence matched) when it has one.
 export const BADGE_TOOLTIP = {
   goodMatch: "Job match is high, review match details",
+  reposted: "LinkedIn marks this listing as reposted",
+  applied: "LinkedIn shows you already applied",
+  noSponsor: "The job description mentions no visa sponsorship",
+  unpaid: "The job description suggests the role is unpaid",
+  skippedCompany: "Company is on your Skip Company list",
+  skippedTitle: "Title matches one of your Skip Title keywords",
+  hintSummer: "Job description mentions a summer internship",
+  hintFullTime: "Job description mentions full-time or 40 hours a week",
+  hintUndergrad: "Job description asks for current undergraduate students",
+  hintReturnToSchool: "Job description asks you to return to school afterwards",
+  hintPartTime: "Job description mentions part-time hours",
+  hintSpring: "Job description mentions a spring term",
 };
+
+// Reasons that label a card without counting as a red flag: they never
+// dim or hide it, and never stop Scan Jobs from opening it.
+export const NON_FILTERING_REASONS = new Set(["goodMatch", ...HINT_REASONS]);
+export function isFilteringReason(reason) {
+  return !NON_FILTERING_REASONS.has(reason);
+}
 
 // Border color priority — first matching reason determines the card's left-border color.
 // goodMatch is at the end so any negative signal still owns the border.
@@ -89,7 +125,13 @@ export const BORDER_PRIORITY = [
   "skippedTitle",
   "applied",
   "unpaid",
+  "hintSummer",
+  "hintFullTime",
+  "hintUndergrad",
+  "hintReturnToSchool",
   "goodMatch",
+  "hintPartTime",
+  "hintSpring",
 ];
 
 export function getBorderReason(reasons) {

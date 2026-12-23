@@ -32,6 +32,10 @@ Filter your LinkedIn feed and spot jobs worth a closer look.
 - Undo button on accidental "Skip Current Company" clicks
 - Scan Jobs skips listings LinkedIn marks Viewed. Open any listing manually to check its details again. Failed scan attempts can be retried on the same page.
 - Dim or hide cards with red flags. A green Good Match badge alone keeps the card visible.
+- Hover any badge to see exactly what triggered it (the keyword, company entry, or job-description sentence)
+- Never Skip Titles With: keywords that override Skip Title Keywords (e.g. keep "Product" while skipping "Developer")
+- Optional: ask before auto-skipping a whole company
+- Optional job detail hints: Summer, Full-time, Undergrad, Return to school, Part-time, Spring. Hints never dim or hide a card.
 
 ### Page Cleanup
 

@@ -47,7 +47,21 @@
     dimFiltered: false,
     hideFiltered: false,
     skippedCompanies: [],
-    skippedTitleKeywords: []
+    skippedTitleKeywords: [],
+    // Titles matching any of these never get Skipped Title, even when a skip
+    // keyword also matches (e.g. keep "Product" while skipping "Developer").
+    // Empty = feature off, existing behavior.
+    keepTitleKeywords: [],
+    // When true, a No Sponsor / Unpaid detection asks (toast button) before
+    // auto-adding the company, instead of adding it silently. Only matters
+    // when autoSkipDetected is on. false = existing behavior.
+    autoSkipAsk: false,
+    // Companies that auto-skip added (as opposed to the user). Bookkeeping only,
+    // used to explain Skipped Co. badges and to help clean up the skip list.
+    autoSkippedCompanies: [],
+    // Opt-in job-description hint badges (Summer, Part-time, Undergrad, ...).
+    // Hints never dim or hide a card.
+    jobHintsEnabled: false
   };
   var SIFT_STATS_DEFAULTS = {
     stats: {
@@ -192,6 +206,10 @@
     hideFiltered: "boolean",
     skippedCompanies: "string[]",
     skippedTitleKeywords: "string[]",
+    keepTitleKeywords: "string[]",
+    autoSkipAsk: "boolean",
+    autoSkippedCompanies: "string[]",
+    jobHintsEnabled: "boolean",
     // Stats
     stats: "object",
     statsAllTime: "object"
@@ -232,7 +250,13 @@
       }
     }
     const MAX_LIST_LEN = 1e5;
-    for (const k of ["skippedCompanies", "skippedTitleKeywords", "feedKeywords"]) {
+    for (const k of [
+      "skippedCompanies",
+      "skippedTitleKeywords",
+      "keepTitleKeywords",
+      "autoSkippedCompanies",
+      "feedKeywords"
+    ]) {
       if (Array.isArray(data[k]) && data[k].length > MAX_LIST_LEN) {
         errors.push(`"${k}" has ${data[k].length} entries (max ${MAX_LIST_LEN}).`);
       }
@@ -844,7 +868,9 @@
       const detectToggles = [
         ["Flag No Sponsor jobs", "sponsorCheckEnabled"],
         ["Flag Unpaid jobs", "unpaidCheckEnabled"],
-        ["Auto-skip flagged companies", "autoSkipDetected"]
+        ["Auto-skip flagged companies", "autoSkipDetected"],
+        ["Ask before auto-skipping a company", "autoSkipAsk"],
+        ["Show job detail hints (Summer, Part-time\u2026)", "jobHintsEnabled"]
       ];
       detectToggles.forEach(function(pair) {
         jobsDetect.appendChild(
@@ -904,7 +930,11 @@
         settings.skippedCompanies,
         function(company) {
           removeCi(settings.skippedCompanies, company);
-          chrome.storage.local.set({ skippedCompanies: settings.skippedCompanies });
+          removeCi(settings.autoSkippedCompanies, company);
+          chrome.storage.local.set({
+            skippedCompanies: settings.skippedCompanies,
+            autoSkippedCompanies: settings.autoSkippedCompanies
+          });
           renderCompanies(settings.skippedCompanies);
         }
       );
@@ -957,6 +987,39 @@
       titleAddBtn.addEventListener("click", submitTitleKwAdd);
       titleAddInput.addEventListener("keydown", function(e) {
         if (e.key === "Enter") submitTitleKwAdd();
+      });
+      let keepAddRow = document.createElement("div");
+      keepAddRow.className = "list-search-row";
+      let keepAddInput = document.createElement("input");
+      keepAddInput.type = "text";
+      keepAddInput.placeholder = "Never skip titles with\u2026 (comma-separated)";
+      keepAddInput.className = "list-search-input";
+      let keepAddBtn = document.createElement("button");
+      keepAddBtn.className = "list-add-btn";
+      keepAddBtn.textContent = "+";
+      keepAddRow.appendChild(keepAddInput);
+      keepAddRow.appendChild(keepAddBtn);
+      jobsLists.appendChild(keepAddRow);
+      let renderKeepKw = createListSection(
+        jobsLists,
+        "Never Skip Titles With",
+        settings.keepTitleKeywords,
+        function(kw) {
+          removeCi(settings.keepTitleKeywords, kw);
+          chrome.storage.local.set({ keepTitleKeywords: settings.keepTitleKeywords });
+          renderKeepKw(settings.keepTitleKeywords);
+        }
+      );
+      renderKeepKw(settings.keepTitleKeywords);
+      function submitKeepKwAdd() {
+        const val = keepAddInput.value.trim();
+        if (!val) return;
+        addToList(val, settings.keepTitleKeywords, "keepTitleKeywords", renderKeepKw, "keyword");
+        keepAddInput.value = "";
+      }
+      keepAddBtn.addEventListener("click", submitKeepKwAdd);
+      keepAddInput.addEventListener("keydown", function(e) {
+        if (e.key === "Enter") submitKeepKwAdd();
       });
       container.appendChild(jobsGroup);
     }

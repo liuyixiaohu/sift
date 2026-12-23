@@ -2,7 +2,7 @@
 // load, run detection, repeat. Sequential (not parallel) because LinkedIn
 // throttles concurrent detail-panel loads.
 
-import { SCAN_DELAY_MS } from "./constants.js";
+import { SCAN_DELAY_MS, isFilteringReason } from "./constants.js";
 import { state } from "./state.js";
 import { detailMatchesCard, getCardJobId, readDetail, getJobCards } from "./dom.js";
 import { checkDetailForCard, clickCard } from "./active.js";
@@ -56,7 +56,10 @@ const incomplete = new WeakSet();
 
 export function needsScan(card) {
   if (state.scannedCards.has(card)) return false;
-  if (card.dataset.ljReasons && card.dataset.ljReasons !== "goodMatch") return false;
+  // A red flag already decides the card; Good Match / hint badges alone don't.
+  if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isFilteringReason)) {
+    return false;
+  }
   // Persistent cache takes precedence over LinkedIn's Viewed hint. A cached
   // jobId means Sift already evaluated this listing — badges are restored by
   // refreshBadges, so re-opening the card would waste a detail-panel load

@@ -57,6 +57,10 @@ const SCHEMA_TYPES = {
   hideFiltered: "boolean",
   skippedCompanies: "string[]",
   skippedTitleKeywords: "string[]",
+  keepTitleKeywords: "string[]",
+  autoSkipAsk: "boolean",
+  autoSkippedCompanies: "string[]",
+  jobHintsEnabled: "boolean",
 
   // Stats
   stats: "object",
@@ -120,7 +124,13 @@ export function validateImport(data) {
 
   // Sanity guards on list sizes — refuse pathological imports outright.
   const MAX_LIST_LEN = 100_000;
-  for (const k of ["skippedCompanies", "skippedTitleKeywords", "feedKeywords"]) {
+  for (const k of [
+    "skippedCompanies",
+    "skippedTitleKeywords",
+    "keepTitleKeywords",
+    "autoSkippedCompanies",
+    "feedKeywords",
+  ]) {
     if (Array.isArray(data[k]) && data[k].length > MAX_LIST_LEN) {
       errors.push(`"${k}" has ${data[k].length} entries (max ${MAX_LIST_LEN}).`);
     }

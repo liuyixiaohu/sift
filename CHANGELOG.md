@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Every new behavior below is off by default. Existing users see the same dimming, hiding, and skipping as before; the only visible change for them is that badge tooltips now explain themselves.
+
+### Added
+- **Badges explain why.** Hover any badge to see what triggered it: the Skip Title keyword or Skip Company entry that matched, or the sentence in the job description that triggered No Sponsor or Unpaid. Skip-list explanations are recomputed from the current lists, so they stay accurate after a reload.
+- **Never Skip Titles With** (Controls → Skip lists). Titles matching any of these keywords are never marked Skipped Title, even when a skip keyword also matches. For example, keep "Product" while skipping "Developer". Empty by default.
+- **Ask before auto-skipping a company** (opt-in). With Auto-skip on, a No Sponsor or Unpaid detection marks only that job and offers a "Skip company" button instead of adding the whole company silently. It doesn't interrupt Scan Jobs, and each company is offered once per page.
+- **Job detail hints** (opt-in). Amber Summer, Full-time, Undergrad, and Return to school badges plus green Part-time and Spring badges, read from the job description during a scan or when you open a job. Hints never dim or hide a card and never trigger auto-skip.
+
+### Changed
+- Companies added by Auto-skip are now recorded (`autoSkippedCompanies`), so the Skip Company tooltip can say a company was added automatically. Companies added before this release aren't marked.
+- Skipped Title and Skipped Co. labels now come off cards when the rule no longer applies (keyword removed in the popup, Never Skip keyword added, or a stale label restored from the scan cache), instead of staying until the next reload.
+- Badge pills accept the mouse so their tooltips show. Clicks on a badge still reach the card.
+
 ## v3.3.1
 
 Hotfix on top of v3.3.0 — persists scan results across page reloads so Reposted (and other detail-panel badges like No Sponsor, Unpaid, Good Match) don't disappear after refreshing, navigating, or returning to a Jobs search.

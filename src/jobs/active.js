@@ -1,7 +1,8 @@
 // Active-card orchestration: identify which card the user is viewing,
 // click into a card, run detail-panel detectors, dispatch events.
 
-import { BADGE_DISPLAY } from "./constants.js";
+import { BADGE_DISPLAY, NO_SPONSOR_RE, UNPAID_RE } from "./constants.js";
+import { detectJobHints, explainMatch } from "./hints.js";
 import { state } from "./state.js";
 import {
   clearCardTextCache,
@@ -146,15 +147,21 @@ export function checkDetailForCard(card, { renderLists }, detail = readDetail())
     labeled = labelCard(card, "reposted") || labeled;
   }
   if (state.sponsorCheckEnabled && detailHasNoSponsorship(detail.text)) {
-    labeled = labelCard(card, "noSponsor") || labeled;
+    labeled = labelCard(card, "noSponsor", explainMatch(NO_SPONSOR_RE, detail.text)) || labeled;
     if (state.autoSkipDetected) autoSkipCompany(card, "noSponsor", { renderLists, showToast });
   }
   if (state.unpaidCheckEnabled && detailHasUnpaid(detail.text)) {
-    labeled = labelCard(card, "unpaid") || labeled;
+    labeled = labelCard(card, "unpaid", explainMatch(UNPAID_RE, detail.text)) || labeled;
     if (state.autoSkipDetected) autoSkipCompany(card, "unpaid", { renderLists, showToast });
   }
   if (detailHasGoodMatch()) {
     labeled = labelCard(card, "goodMatch") || labeled;
+  }
+  // Opt-in hints: informational only (never dim/hide, never auto-skip).
+  if (state.jobHintsEnabled) {
+    for (const hint of detectJobHints(detail.text)) {
+      labeled = labelCard(card, hint.reason, hint.detail) || labeled;
+    }
   }
   return labeled;
 }
@@ -173,7 +180,10 @@ export function checkDetailPanel({ renderLists }) {
   if (fingerprint !== state.lastDetailText) {
     state.lastDetailText = fingerprint;
     const labeled = checkDetailForCard(activeCard, { renderLists }, detail);
-    if (labeled && !state.scanning) {
+    // Don't cover an "ask before auto-skip" toast with the generic one.
+    const asked = state.autoSkipToastShown;
+    state.autoSkipToastShown = false;
+    if (labeled && !state.scanning && !asked) {
       const reasons = (activeCard.dataset.ljReasons || "").split(",");
       showToast("Flagged: " + reasons.map((r) => BADGE_DISPLAY[r] || r).join(", "));
     }

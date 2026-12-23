@@ -78,7 +78,19 @@ export function matchesWholeWord(haystack, needle) {
  * for boundary semantics.
  */
 export function containsWordOf(text, list) {
-  if (!list || list.length === 0) return false;
-  if (typeof text !== "string" || text.length === 0) return false;
-  return list.some((item) => matchesWholeWord(text, item));
+  return findWordMatch(text, list) !== null;
+}
+
+/**
+ * Like containsWordOf, but returns the first list entry that matched (as
+ * stored, original casing) or null. Used to explain *why* a card was
+ * skipped — e.g. which title keyword or skip-list company triggered it.
+ */
+export function findWordMatch(text, list) {
+  if (!list || list.length === 0) return null;
+  if (typeof text !== "string" || text.length === 0) return null;
+  for (const item of list) {
+    if (matchesWholeWord(text, item)) return item;
+  }
+  return null;
 }

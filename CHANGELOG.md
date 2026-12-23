@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.4.0
 
 Every new behavior below is off by default. Existing users see the same dimming, hiding, and skipping as before; the only visible change for them is that badge tooltips now explain themselves.
 

@@ -63,6 +63,7 @@ const SCHEMA_TYPES = {
   jobHintsEnabled: "boolean",
   allowedLocations: "string[]",
   allowRemoteAnywhere: "boolean",
+  repostedRedFlag: "boolean",
 
   // Stats
   stats: "object",

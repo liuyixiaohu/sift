@@ -19,6 +19,7 @@ export const state = {
   jobHintsEnabled: false,
   allowedLocations: [],
   allowRemoteAnywhere: true,
+  repostedRedFlag: true,
   cardsDimmed: false,
   cardsHidden: false,
 

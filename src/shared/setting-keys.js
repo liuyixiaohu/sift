@@ -41,4 +41,5 @@ export const JOBS_PAGE_SETTING_KEYS = new Set([
   "jobHintsEnabled",
   "allowedLocations",
   "allowRemoteAnywhere",
+  "repostedRedFlag",
 ]);

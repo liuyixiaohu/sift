@@ -67,6 +67,36 @@ describe("detectJobHints", () => {
   });
 });
 
+// Wording seen in real LinkedIn job descriptions (Dec 2026 live test). Rule
+// matching can't be perfect; these cover the cheap, high-confidence cases.
+describe("detectJobHints false positives and misses from live listings", () => {
+  it.each([
+    [
+      "This position is based in Milpitas and is not open to remote work at this time.",
+      "hintRemote",
+    ],
+    ["No remote option is available for this role.", "hintRemote"],
+    ["Benefits are available to both full-time and part-time TE employees.", "hintPartTime"],
+    ["Medical coverage for part-time employees is prorated.", "hintPartTime"],
+    ["Pursuing a degree with an expected Spring 2027 graduation date.", "hintSpring"],
+    ["Candidates graduating in Spring 2027 are welcome.", "hintSpring"],
+    ["Strong performers may convert to a full-time position upon graduation.", "hintFullTime"],
+    ["There is potential for a full-time role after graduation.", "hintFullTime"],
+  ])("does not flag %j as %s", (text, reason) => {
+    expect(reasonsOf(text)).not.toContain(reason);
+  });
+
+  it.each([
+    ["This is a full-time, hybrid position based out of the Emeryville office.", "hintFullTime"],
+    ["This is a full-time on-site role in Austin.", "hintFullTime"],
+    ["The internship may be remote during the academic semester.", "hintRemote"],
+    ["This is a paid, part-time position of 25-40 hours per week.", "hintPartTime"],
+    ["This program is during Spring 2027 (February 8 to April 30).", "hintSpring"],
+  ])("still flags %j as %s", (text, reason) => {
+    expect(reasonsOf(text)).toContain(reason);
+  });
+});
+
 describe("explainMatch / snippetAround", () => {
   it("quotes the matched phrase with surrounding context", () => {
     const text =

@@ -5,7 +5,12 @@ import { state } from "../src/jobs/state.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  Object.assign(state, { siftPaused: false, cardsHidden: false, cardsDimmed: false });
+  Object.assign(state, {
+    siftPaused: false,
+    cardsHidden: false,
+    cardsDimmed: false,
+    repostedRedFlag: true,
+  });
 });
 
 it("updates existing badges and restores them after pause without counting a new scan", () => {
@@ -51,4 +56,23 @@ it.each(["cardsHidden", "cardsDimmed"])("exempts Good Match alone from %s", (mod
   card.dataset.ljReasons = "goodMatch";
   syncCardDisplay();
   expect(filtered()).toBe(false);
+});
+
+it("keeps Reposted as a gray label that never dims when it isn't counted as a red flag", () => {
+  const { document } = parseHTML('<div data-lj-reasons="reposted"></div>');
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("getComputedStyle", () => ({ display: "block" }));
+  const card = document.querySelector("div");
+  state.cardsDimmed = true;
+  syncCardDisplay();
+  expect(card.classList.contains("lj-card-dimmed")).toBe(true);
+  state.repostedRedFlag = false;
+  syncCardDisplay();
+  expect(card.classList.contains("lj-card-dimmed")).toBe(false);
+  expect(card.textContent).toBe("Reposted");
+  expect(card.querySelector(".lj-badge").style.background).toMatch(/8a8f98|138, 143, 152/i);
+  // Another red flag still dims the card.
+  card.dataset.ljReasons = "reposted,noSponsor";
+  syncCardDisplay();
+  expect(card.classList.contains("lj-card-dimmed")).toBe(true);
 });

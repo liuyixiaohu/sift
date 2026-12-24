@@ -22,4 +22,10 @@ describe("shared defaults", () => {
       "ai"
     );
   });
+
+  it("keeps existing users' job-page behavior unless they opt in", () => {
+    expect(SIFT_DEFAULTS.repostedRedFlag).toBe(true);
+    expect(SIFT_DEFAULTS.jobHintsEnabled).toBe(false);
+    expect(SIFT_DEFAULTS.allowedLocations).toEqual([]);
+  });
 });

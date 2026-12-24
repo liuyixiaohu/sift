@@ -16,7 +16,8 @@ Everything new is off by default or keeps today's behavior, so existing users se
 
 ### Fixed
 - **Fewer wrong job-detail hints.** Hints are still rule-based labels that never dim, and hovering shows the matched text. These common misreads are gone: "not open to remote work" or "no remote option" no longer shows Remote option; a graduation date like "expected Spring 2027 graduation" no longer shows Spring; benefits text like "full-time and part-time employees" no longer shows Part-time.
-- **Full-time hint catches "full-time position" wording**, such as "a full-time, hybrid position" or "a full-time on-site role", so LinkedIn listings labeled Part-time with a full-time description now get the "Type unclear" hint. Talk of a full-time job later ("convert to a full-time position upon graduation") doesn't count.
+- **Full-time hint catches "full-time position" wording**, such as "a full-time, hybrid position" or "a full-time on-site role", so LinkedIn listings labeled Part-time with a full-time description now get the "Type unclear" hint. Talk of a full-time job later ("convert to a full-time position upon graduation") doesn't count, and neither do two separate fields that happen to sit on adjacent lines ("Job Type: Full Time" / "Position Type: Intern").
+- **Job type cross-check looks past an "Internship" chip.** When LinkedIn's header shows "Internship" before "Part-time" or "Full-time", the cross-check now uses the hours chip instead of giving up.
 
 ## v3.4.0
 

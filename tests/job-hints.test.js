@@ -82,6 +82,8 @@ describe("detectJobHints false positives and misses from live listings", () => {
     ["Candidates graduating in Spring 2027 are welcome.", "hintSpring"],
     ["Strong performers may convert to a full-time position upon graduation.", "hintFullTime"],
     ["There is potential for a full-time role after graduation.", "hintFullTime"],
+    // Two structured fields on separate lines, not one phrase.
+    ["Job Type: Full Time\n\nPosition Type: Intern", "hintFullTime"],
   ])("does not flag %j as %s", (text, reason) => {
     expect(reasonsOf(text)).not.toContain(reason);
   });

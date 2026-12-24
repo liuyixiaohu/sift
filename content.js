@@ -270,10 +270,10 @@
     },
     {
       reason: "hintFullTime",
-      re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[-\s]time,?\s+(?:(?:hybrid|on-?site|in-?person|remote)\s+)?(?:position|role)\b/i,
+      re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i,
       // "convert to a full-time position", "may lead to a full-time role after
       // graduation": that's about a job offer later, not this internship's hours.
-      reject: (text, m) => /\bfull[-\s]time,?\s+(?:(?:hybrid|on-?site|in-?person|remote)\s+)?(?:position|role)\b/i.test(
+      reject: (text, m) => /\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i.test(
         m[0]
       ) && (/\b(?:convert\w*|conversion|lead\s+to|leading\s+to|transition\w*|offer|pathway|path\s+to|potential|opportunit\w+\s+for)\b[^.]{0,40}$/i.test(
         text.slice(Math.max(0, m.index - 60), m.index)
@@ -505,7 +505,7 @@
     return out;
   }
   function jobTypeHint(chips, jdHints) {
-    const type = (chips || []).find((c) => JOB_TYPES.includes(c));
+    const type = (chips || []).find((c) => c === "Full-time" || c === "Part-time");
     if (!type) return null;
     const jdPart = jdHints.includes("hintPartTime");
     const jdFull = jdHints.includes("hintFullTime");

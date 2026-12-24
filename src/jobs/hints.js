@@ -57,11 +57,11 @@ export const HINT_RULES = [
   },
   {
     reason: "hintFullTime",
-    re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[-\s]time,?\s+(?:(?:hybrid|on-?site|in-?person|remote)\s+)?(?:position|role)\b/i,
+    re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i,
     // "convert to a full-time position", "may lead to a full-time role after
     // graduation": that's about a job offer later, not this internship's hours.
     reject: (text, m) =>
-      /\bfull[-\s]time,?\s+(?:(?:hybrid|on-?site|in-?person|remote)\s+)?(?:position|role)\b/i.test(
+      /\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i.test(
         m[0]
       ) &&
       (/\b(?:convert\w*|conversion|lead\s+to|leading\s+to|transition\w*|offer|pathway|path\s+to|potential|opportunit\w+\s+for)\b[^.]{0,40}$/i.test(

@@ -16,6 +16,7 @@
     jobHintsEnabled: false,
     allowedLocations: [],
     allowRemoteAnywhere: true,
+    repostedRedFlag: true,
     cardsDimmed: false,
     cardsHidden: false,
     // Cards already evaluated by filterJobCards (avoid re-scanning content-stable text).
@@ -123,7 +124,10 @@
     // "Outside area" red flag. Empty = feature off, existing behavior.
     allowedLocations: [],
     // With an area list set, listings LinkedIn marks Remote count as in-area.
-    allowRemoteAnywhere: true
+    allowRemoteAnywhere: true,
+    // Reposted counts as a red flag (dims / hides like No Sponsor). Off keeps
+    // the Reposted badge as a gray label that never dims. true = existing behavior.
+    repostedRedFlag: true
   };
 
   // src/jobs/storage.js
@@ -142,6 +146,7 @@
       jobHintsEnabled: _defaults.jobHintsEnabled ?? false,
       allowedLocations: _defaults.allowedLocations || [],
       allowRemoteAnywhere: _defaults.allowRemoteAnywhere ?? true,
+      repostedRedFlag: _defaults.repostedRedFlag ?? true,
       dimFiltered: _defaults.dimFiltered ?? false,
       hideFiltered: _defaults.hideFiltered ?? false
     };
@@ -160,6 +165,7 @@
     state.jobHintsEnabled = !!data.jobHintsEnabled;
     state.allowedLocations = data.allowedLocations;
     state.allowRemoteAnywhere = data.allowRemoteAnywhere !== false;
+    state.repostedRedFlag = data.repostedRedFlag !== false;
     state.cardsDimmed = active && data.dimFiltered;
     state.cardsHidden = active && data.hideFiltered;
   }
@@ -264,7 +270,16 @@
     },
     {
       reason: "hintFullTime",
-      re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b/i
+      re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i,
+      // "convert to a full-time position", "may lead to a full-time role after
+      // graduation": that's about a job offer later, not this internship's hours.
+      reject: (text, m) => /\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i.test(
+        m[0]
+      ) && (/\b(?:convert\w*|conversion|lead\s+to|leading\s+to|transition\w*|offer|pathway|path\s+to|potential|opportunit\w+\s+for)\b[^.]{0,40}$/i.test(
+        text.slice(Math.max(0, m.index - 60), m.index)
+      ) || /^[^.]{0,30}\b(?:upon|after|following)\s+(?:graduation|completion)\b/i.test(
+        text.slice(m.index + m[0].length, m.index + m[0].length + 50)
+      ))
     },
     {
       reason: "hintUndergrad",
@@ -280,15 +295,30 @@
     },
     {
       reason: "hintPartTime",
-      re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i
+      re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i,
+      // Benefits boilerplate: "available to full-time and part-time employees".
+      reject: (text, m) => /^part[-\s]time$/i.test(m[0]) && (/\bfull[-\s]time\s*(?:and|or|&|\/)\s*$/i.test(
+        text.slice(Math.max(0, m.index - 20), m.index)
+      ) || /^\s+(?:\S+\s+)?(?:employees|workers|staff|team\s+members|associates|colleagues)\b/i.test(
+        text.slice(m.index + m[0].length, m.index + m[0].length + 40)
+      ))
     },
     {
       reason: "hintRemote",
-      re: /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:option|eligible|friendly|work|role|position|internship|during)\b|\bwork(?:ing)?\s+remotely\b|\bmay\s+be\s+(?:fully\s+)?remote\b/i
+      re: /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:option|eligible|friendly|work|role|position|internship|during)\b|\bwork(?:ing)?\s+remotely\b|\bmay\s+be\s+(?:fully\s+)?remote\b/i,
+      // Negation a few words before: "not open to remote work", "no remote option".
+      reject: (text, m) => /\b(?:not|no|non|never|without|cannot|can't|isn't|aren't|won't)\b(?:[\s-]+\S+){0,3}[\s-]+$/i.test(
+        text.slice(Math.max(0, m.index - 40), m.index)
+      )
     },
     {
       reason: "hintSpring",
-      re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i")
+      re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i"),
+      // A graduation date, not a spring role: "expected Spring 2027 graduation",
+      // "graduating in Spring 2027".
+      reject: (text, m) => /^\s*(?:\S+\s+)?graduat/i.test(
+        text.slice(m.index + m[0].length, m.index + m[0].length + 30)
+      ) || /\bgraduat\w*\s+(?:\S+\s+){0,2}$/i.test(text.slice(Math.max(0, m.index - 40), m.index))
     }
   ];
   var HINT_REASONS = [...HINT_RULES.map((r) => r.reason), "hintTypeConflict"];
@@ -475,7 +505,7 @@
     return out;
   }
   function jobTypeHint(chips, jdHints) {
-    const type = (chips || []).find((c) => JOB_TYPES.includes(c));
+    const type = (chips || []).find((c) => c === "Full-time" || c === "Part-time");
     if (!type) return null;
     const jdPart = jdHints.includes("hintPartTime");
     const jdFull = jdHints.includes("hintFullTime");
@@ -920,6 +950,24 @@
   function isHint(reason) {
     return HINT_REASONS.includes(reason);
   }
+  var BADGE_NEUTRAL = "#8A8F98";
+  function isRedFlag(reason) {
+    if (reason === "reposted" && !state.repostedRedFlag) return false;
+    return isFilteringReason(reason);
+  }
+  function drawnKey(reasons) {
+    return reasons.join(",") + (state.repostedRedFlag ? "" : "|reposted-neutral");
+  }
+  function badgeColor(reason) {
+    if (reason === "reposted" && !state.repostedRedFlag) return BADGE_NEUTRAL;
+    return BADGE_COLORS[reason] || BADGE_RED;
+  }
+  function borderReasonFor(reasons) {
+    const red = reasons.filter(isRedFlag);
+    if (red.length) return getBorderReason(red);
+    const rest = reasons.filter((r) => r !== "reposted");
+    return rest.length ? getBorderReason(rest) : reasons[0];
+  }
   function visibleReasons(reasons) {
     return state.jobHintsEnabled ? reasons : reasons.filter((r) => !isHint(r));
   }
@@ -989,7 +1037,7 @@
     card.dataset.ljFiltered = getBorderReason(reasons);
     const target = getVisibleEl(card);
     const badgeTarget = getLastVisibleEl(card);
-    const drawn = reasons.join(",");
+    const drawn = drawnKey(reasons);
     const existing = badgeTarget.querySelector(".lj-badges");
     if (existing && existing.dataset.r === drawn) {
       existing.querySelectorAll(".lj-badge").forEach((badge) => {
@@ -1000,8 +1048,8 @@
       return;
     }
     clearBadges(card);
-    const borderReason = getBorderReason(reasons);
-    const borderColor = BADGE_COLORS[borderReason] || BADGE_RED;
+    const borderReason = borderReasonFor(reasons);
+    const borderColor = badgeColor(borderReason);
     for (const el2 of [target, badgeTarget]) {
       el2.classList.add("lj-card-marked");
       el2.style.setProperty("--lj-border", borderColor);
@@ -1014,7 +1062,7 @@
       badge.className = "lj-badge";
       badge.dataset.reason = reason;
       badge.textContent = BADGE_DISPLAY[reason] || reason;
-      badge.style.background = BADGE_COLORS[reason] || BADGE_RED;
+      badge.style.background = badgeColor(reason);
       const tip = explainReason(card, reason);
       if (tip) badge.title = tip;
       container.appendChild(badge);
@@ -1023,7 +1071,7 @@
     updateVisibility(target, reasons);
   }
   function updateVisibility(target, reasons) {
-    const filterable = reasons.some(isFilteringReason);
+    const filterable = reasons.some(isRedFlag);
     target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
     target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
   }
@@ -1043,7 +1091,7 @@
     document.querySelectorAll("[data-lj-reasons]").forEach((card) => {
       const badgeTarget = getLastVisibleEl(card);
       const existing = badgeTarget.querySelector(".lj-badges");
-      if (!existing || existing.dataset.r !== visibleReasons(card.dataset.ljReasons.split(",")).join(",")) {
+      if (!existing || existing.dataset.r !== drawnKey(visibleReasons(card.dataset.ljReasons.split(",")))) {
         applyBadges(card);
       }
     });
@@ -1373,7 +1421,7 @@
   var incomplete = /* @__PURE__ */ new WeakSet();
   function needsScan(card) {
     if (state.scannedCards.has(card)) return false;
-    if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isFilteringReason)) {
+    if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isRedFlag)) {
       return false;
     }
     const jobId = getCardJobId(card);
@@ -1557,7 +1605,10 @@
       // Border color is set inline per-reason in applyBadges (red for negative, green for goodMatch).
       "[data-lj-filtered]{position:relative !important;overflow:visible !important}",
       // Badge container
-      ".lj-badges{position:absolute !important;left:0 !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;gap:2px !important;pointer-events:none !important}",
+      // Bottom-right corner: on LinkedIn's /jobs/search-results/ cards the
+      // bottom-left holds the connections line and Viewed/Applied, which a
+      // left-anchored stack covered. The right side under the dismiss button is empty.
+      ".lj-badges{position:absolute !important;left:auto !important;right:8px !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;align-items:flex-end !important;gap:2px !important;pointer-events:none !important}",
       ".lj-badge{pointer-events:auto !important;cursor:help !important;font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
       // Responsive breakpoints
       "@media(max-width:1024px){#lj-filter-panel{font-size:12.5px}.lj-header h3{font-size:13.5px}}",
@@ -1566,18 +1617,26 @@
     ].join("\n");
     document.head.appendChild(style);
   }
-  function clampPanelPosition(panel) {
-    const rect = panel.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+  function clampPosition({ left, top, width }, { vw, vh }) {
     const MARGIN = 10;
     const MIN_VISIBLE = 60;
-    let left = rect.left;
-    let top = rect.top;
-    if (left + MIN_VISIBLE > vw) left = vw - MIN_VISIBLE;
-    if (left < MARGIN - rect.width + MIN_VISIBLE) left = MARGIN;
+    if (width + 2 * MARGIN <= vw) {
+      if (left + width > vw - MARGIN) left = vw - MARGIN - width;
+      if (left < MARGIN) left = MARGIN;
+    } else {
+      if (left + MIN_VISIBLE > vw) left = vw - MIN_VISIBLE;
+      if (left < MARGIN - width + MIN_VISIBLE) left = MARGIN;
+    }
     if (top < MARGIN) top = MARGIN;
     if (top > vh - 40) top = vh - 50;
+    return { left, top };
+  }
+  function clampPanelPosition(panel) {
+    const rect = panel.getBoundingClientRect();
+    const { left, top } = clampPosition(
+      { left: rect.left, top: rect.top, width: rect.width },
+      { vw: window.innerWidth, vh: window.innerHeight }
+    );
     panel.style.left = left + "px";
     panel.style.top = top + "px";
     return { left, top };
@@ -1890,7 +1949,8 @@
     "autoSkippedCompanies",
     "jobHintsEnabled",
     "allowedLocations",
-    "allowRemoteAnywhere"
+    "allowRemoteAnywhere",
+    "repostedRedFlag"
   ]);
 
   // src/content.js
@@ -1941,7 +2001,7 @@
           }
           applyJobsSettings(data);
           renderLists();
-          if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes || "jobHintsEnabled" in changes) {
+          if ("siftPaused" in changes || "dimFiltered" in changes || "hideFiltered" in changes || "jobHintsEnabled" in changes || "repostedRedFlag" in changes) {
             if (state.siftPaused && state.scanning) state.scanAbort = true;
             syncCardDisplay();
           }

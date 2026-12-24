@@ -77,7 +77,9 @@ export function pickJobChips(texts) {
  * Returns at most one { reason, detail } hint, or null.
  */
 export function jobTypeHint(chips, jdHints) {
-  const type = (chips || []).find((c) => JOB_TYPES.includes(c));
+  // Only Full-time / Part-time describe hours. An "Internship" chip can sit
+  // before them in the header, so skip it rather than stop at it.
+  const type = (chips || []).find((c) => c === "Full-time" || c === "Part-time");
   if (!type) return null;
   const jdPart = jdHints.includes("hintPartTime");
   const jdFull = jdHints.includes("hintFullTime");

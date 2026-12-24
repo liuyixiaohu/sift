@@ -59,7 +59,10 @@
     // "Outside area" red flag. Empty = feature off, existing behavior.
     allowedLocations: [],
     // With an area list set, listings LinkedIn marks Remote count as in-area.
-    allowRemoteAnywhere: true
+    allowRemoteAnywhere: true,
+    // Reposted counts as a red flag (dims / hides like No Sponsor). Off keeps
+    // the Reposted badge as a gray label that never dims. true = existing behavior.
+    repostedRedFlag: true
   };
   var SIFT_STATS_DEFAULTS = {
     stats: {

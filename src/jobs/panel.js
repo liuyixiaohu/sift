@@ -104,7 +104,10 @@ function injectStyles() {
     // Border color is set inline per-reason in applyBadges (red for negative, green for goodMatch).
     "[data-lj-filtered]{position:relative !important;overflow:visible !important}",
     // Badge container
-    ".lj-badges{position:absolute !important;left:0 !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;gap:2px !important;pointer-events:none !important}",
+    // Bottom-right corner: on LinkedIn's /jobs/search-results/ cards the
+    // bottom-left holds the connections line and Viewed/Applied, which a
+    // left-anchored stack covered. The right side under the dismiss button is empty.
+    ".lj-badges{position:absolute !important;left:auto !important;right:8px !important;bottom:4px !important;z-index:10 !important;display:flex !important;flex-direction:column !important;align-items:flex-end !important;gap:2px !important;pointer-events:none !important}",
     ".lj-badge{pointer-events:auto !important;cursor:help !important;font-size:9px !important;font-weight:700 !important;padding:1px 6px !important;border-radius:8px !important;color:#fff !important;white-space:nowrap !important;line-height:1.4 !important;letter-spacing:0.3px !important}",
     // Responsive breakpoints
     "@media(max-width:1024px){#lj-filter-panel{font-size:12.5px}.lj-header h3{font-size:13.5px}}",
@@ -115,21 +118,31 @@ function injectStyles() {
 }
 
 // ==================== Panel position clamping ====================
-function clampPanelPosition(panel) {
-  const rect = panel.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+// Pure: where to put a panel of `width` at (left, top) in a vw × vh window.
+// Keeps the whole panel inside the window when it fits, so a position saved
+// on a wider screen never leaves part of the panel (and its buttons) cut off.
+// A panel wider than the window keeps at least MIN_VISIBLE px on screen.
+export function clampPosition({ left, top, width }, { vw, vh }) {
   const MARGIN = 10;
   const MIN_VISIBLE = 60;
-
-  let left = rect.left;
-  let top = rect.top;
-
-  if (left + MIN_VISIBLE > vw) left = vw - MIN_VISIBLE;
-  if (left < MARGIN - rect.width + MIN_VISIBLE) left = MARGIN;
+  if (width + 2 * MARGIN <= vw) {
+    if (left + width > vw - MARGIN) left = vw - MARGIN - width;
+    if (left < MARGIN) left = MARGIN;
+  } else {
+    if (left + MIN_VISIBLE > vw) left = vw - MIN_VISIBLE;
+    if (left < MARGIN - width + MIN_VISIBLE) left = MARGIN;
+  }
   if (top < MARGIN) top = MARGIN;
   if (top > vh - 40) top = vh - 50;
+  return { left, top };
+}
 
+function clampPanelPosition(panel) {
+  const rect = panel.getBoundingClientRect();
+  const { left, top } = clampPosition(
+    { left: rect.left, top: rect.top, width: rect.width },
+    { vw: window.innerWidth, vh: window.innerHeight }
+  );
   panel.style.left = left + "px";
   panel.style.top = top + "px";
   return { left, top };

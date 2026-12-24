@@ -57,7 +57,19 @@ export const HINT_RULES = [
   },
   {
     reason: "hintFullTime",
-    re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b/i,
+    re: /\b40\+?\s*(?:hours|hrs)\s*(?:per|a|\/|each)?\s*week\b|\bfull[-\s]time\s+(?:summer\s+)?(?:internship|intern|co-?op)\b|\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i,
+    // "convert to a full-time position", "may lead to a full-time role after
+    // graduation": that's about a job offer later, not this internship's hours.
+    reject: (text, m) =>
+      /\bfull[- ]time,?[ \t]+(?:(?:hybrid|on-?site|in-?person|remote)[ \t]+)?(?:position|role)\b/i.test(
+        m[0]
+      ) &&
+      (/\b(?:convert\w*|conversion|lead\s+to|leading\s+to|transition\w*|offer|pathway|path\s+to|potential|opportunit\w+\s+for)\b[^.]{0,40}$/i.test(
+        text.slice(Math.max(0, m.index - 60), m.index)
+      ) ||
+        /^[^.]{0,30}\b(?:upon|after|following)\s+(?:graduation|completion)\b/i.test(
+          text.slice(m.index + m[0].length, m.index + m[0].length + 50)
+        )),
   },
   {
     reason: "hintUndergrad",
@@ -75,14 +87,34 @@ export const HINT_RULES = [
   {
     reason: "hintPartTime",
     re: /\bpart[-\s]time\b|\b(?:[1-2]\d)(?:\s*(?:-|–|to)\s*[1-2]\d)?\s*(?:hours|hrs)\s*(?:per|a|\/|each)\s*week\b/i,
+    // Benefits boilerplate: "available to full-time and part-time employees".
+    reject: (text, m) =>
+      /^part[-\s]time$/i.test(m[0]) &&
+      (/\bfull[-\s]time\s*(?:and|or|&|\/)\s*$/i.test(
+        text.slice(Math.max(0, m.index - 20), m.index)
+      ) ||
+        /^\s+(?:\S+\s+)?(?:employees|workers|staff|team\s+members|associates|colleagues)\b/i.test(
+          text.slice(m.index + m[0].length, m.index + m[0].length + 40)
+        )),
   },
   {
     reason: "hintRemote",
     re: /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:option|eligible|friendly|work|role|position|internship|during)\b|\bwork(?:ing)?\s+remotely\b|\bmay\s+be\s+(?:fully\s+)?remote\b/i,
+    // Negation a few words before: "not open to remote work", "no remote option".
+    reject: (text, m) =>
+      /\b(?:not|no|non|never|without|cannot|can't|isn't|aren't|won't)\b(?:[\s-]+\S+){0,3}[\s-]+$/i.test(
+        text.slice(Math.max(0, m.index - 40), m.index)
+      ),
   },
   {
     reason: "hintSpring",
     re: new RegExp(`\\bspring\\s+(?:${YEAR}|semester|term|quarter|internship|co-?op)\\b`, "i"),
+    // A graduation date, not a spring role: "expected Spring 2027 graduation",
+    // "graduating in Spring 2027".
+    reject: (text, m) =>
+      /^\s*(?:\S+\s+)?graduat/i.test(
+        text.slice(m.index + m[0].length, m.index + m[0].length + 30)
+      ) || /\bgraduat\w*\s+(?:\S+\s+){0,2}$/i.test(text.slice(Math.max(0, m.index - 40), m.index)),
   },
 ];
 

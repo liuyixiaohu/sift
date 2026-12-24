@@ -2,11 +2,11 @@
 // load, run detection, repeat. Sequential (not parallel) because LinkedIn
 // throttles concurrent detail-panel loads.
 
-import { SCAN_DELAY_MS, isFilteringReason } from "./constants.js";
+import { SCAN_DELAY_MS } from "./constants.js";
 import { state } from "./state.js";
 import { detailMatchesCard, getCardJobId, readDetail, getJobCards } from "./dom.js";
 import { checkDetailForCard, clickCard } from "./active.js";
-import { refreshBadges } from "./labels.js";
+import { isRedFlag, refreshBadges } from "./labels.js";
 import { hasCachedScan, putCachedReasons } from "./cache.js";
 import { incrementStat } from "./storage.js";
 import { showToast } from "./toast.js";
@@ -57,7 +57,7 @@ const incomplete = new WeakSet();
 export function needsScan(card) {
   if (state.scannedCards.has(card)) return false;
   // A red flag already decides the card; Good Match / hint badges alone don't.
-  if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isFilteringReason)) {
+  if (card.dataset.ljReasons && card.dataset.ljReasons.split(",").some(isRedFlag)) {
     return false;
   }
   // Persistent cache takes precedence over LinkedIn's Viewed hint. A cached

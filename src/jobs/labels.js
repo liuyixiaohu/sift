@@ -124,6 +124,36 @@ function isHint(reason) {
   return HINT_REASONS.includes(reason);
 }
 
+// Gray for a Reposted badge the user chose not to count as a red flag.
+export const BADGE_NEUTRAL = "#8A8F98";
+
+// A red flag dims / hides the card and decides it for Scan Jobs. Reposted is
+// one unless the user turned "Count Reposted as a red flag" off.
+export function isRedFlag(reason) {
+  if (reason === "reposted" && !state.repostedRedFlag) return false;
+  return isFilteringReason(reason);
+}
+
+// Identity of a drawn badge set. Includes the Reposted setting so flipping it
+// redraws badge colors.
+function drawnKey(reasons) {
+  return reasons.join(",") + (state.repostedRedFlag ? "" : "|reposted-neutral");
+}
+
+function badgeColor(reason) {
+  if (reason === "reposted" && !state.repostedRedFlag) return BADGE_NEUTRAL;
+  return BADGE_COLORS[reason] || BADGE_RED;
+}
+
+// Border follows the highest-priority red flag; with none, the highest-priority
+// label (Good Match, a hint, or a gray Reposted).
+function borderReasonFor(reasons) {
+  const red = reasons.filter(isRedFlag);
+  if (red.length) return getBorderReason(red);
+  const rest = reasons.filter((r) => r !== "reposted");
+  return rest.length ? getBorderReason(rest) : reasons[0];
+}
+
 // Reasons to actually draw. Hint badges stay in the data (and cache) but are
 // only shown while jobHintsEnabled is on, so turning the toggle off is clean.
 function visibleReasons(reasons) {
@@ -223,7 +253,7 @@ export function applyBadges(card) {
 
   const target = getVisibleEl(card);
   const badgeTarget = getLastVisibleEl(card);
-  const drawn = reasons.join(",");
+  const drawn = drawnKey(reasons);
 
   // Already has correct badges → skip (cheap idempotency guard), but refresh
   // tooltips: an explanation can arrive after the badge (e.g. the user opens
@@ -241,8 +271,8 @@ export function applyBadges(card) {
   clearBadges(card);
 
   // Border color follows the highest-priority reason (negative wins over goodMatch).
-  const borderReason = getBorderReason(reasons);
-  const borderColor = BADGE_COLORS[borderReason] || BADGE_RED;
+  const borderReason = borderReasonFor(reasons);
+  const borderColor = badgeColor(borderReason);
 
   for (const el of [target, badgeTarget]) {
     el.classList.add("lj-card-marked");
@@ -258,7 +288,7 @@ export function applyBadges(card) {
     badge.className = "lj-badge";
     badge.dataset.reason = reason;
     badge.textContent = BADGE_DISPLAY[reason] || reason;
-    badge.style.background = BADGE_COLORS[reason] || BADGE_RED;
+    badge.style.background = badgeColor(reason);
     const tip = explainReason(card, reason);
     if (tip) badge.title = tip;
     container.appendChild(badge);
@@ -271,7 +301,7 @@ export function applyBadges(card) {
 
 function updateVisibility(target, reasons) {
   // Good Match and hint badges never dim or hide on their own.
-  const filterable = reasons.some(isFilteringReason);
+  const filterable = reasons.some(isRedFlag);
   target.classList.toggle("lj-card-hidden", filterable && state.cardsHidden);
   target.classList.toggle("lj-card-dimmed", filterable && !state.cardsHidden && state.cardsDimmed);
 }
@@ -299,7 +329,7 @@ export function refreshBadges() {
     const existing = badgeTarget.querySelector(".lj-badges");
     if (
       !existing ||
-      existing.dataset.r !== visibleReasons(card.dataset.ljReasons.split(",")).join(",")
+      existing.dataset.r !== drawnKey(visibleReasons(card.dataset.ljReasons.split(",")))
     ) {
       applyBadges(card);
     }

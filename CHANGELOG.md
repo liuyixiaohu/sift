@@ -1,13 +1,23 @@
 # Changelog
 
-## Unreleased
+## v3.5.0
 
-Both additions are off by default, so nothing changes for existing users until they add an area or turn on job detail hints.
+Everything new is off by default or keeps today's behavior, so existing users see the same dimming, hiding and skipping as before. The visible changes for everyone are the badge position, the panel staying on screen, and fewer wrong job-detail hints.
 
 ### Added
 - **Your areas** (Controls → Jobs Page → Your areas). Add places like "San Francisco Bay Area" or "Oakland", and jobs whose LinkedIn location matches none of them get a red "Outside area" flag, so Dim or Hide applies. Listings LinkedIn marks Remote count as in-area unless you turn that off. Works from the card itself, no scan needed. Hovering the badge shows the listed location.
 - **Job type cross-check** (part of Job detail hints). LinkedIn's job-type chip (Full-time, Part-time) is compared with the job description: an amber "Type unclear" hint when they disagree, a Full-time hint when LinkedIn says Full-time and the description is silent. "Internship" chips are ignored because they don't describe hours. Never dims.
 - **Remote option hint** (part of Job detail hints). Green badge when the job description mentions remote work, useful when the listed location is elsewhere.
+- **Count Reposted as a red flag** (Controls → Jobs Page → Detect & flag). On by default, which is today's behavior. Turn it off and Reposted stays on the card as a gray label that never dims or hides it, and Scan Jobs still opens the job to check it for other flags.
+
+### Changed
+- **Badges sit in the card's bottom-right corner.** On LinkedIn's current search results the old bottom-left stack covered the connections line and the Viewed / Applied text.
+- **The panel always comes back fully on screen.** A position saved on a wider window could leave most of the panel, including Scan Jobs, outside a narrower one. Only 60px was kept visible before.
+
+### Fixed
+- **Fewer wrong job-detail hints.** Hints are still rule-based labels that never dim, and hovering shows the matched text. These common misreads are gone: "not open to remote work" or "no remote option" no longer shows Remote option; a graduation date like "expected Spring 2027 graduation" no longer shows Spring; benefits text like "full-time and part-time employees" no longer shows Part-time.
+- **Full-time hint catches "full-time position" wording**, such as "a full-time, hybrid position" or "a full-time on-site role", so LinkedIn listings labeled Part-time with a full-time description now get the "Type unclear" hint. Talk of a full-time job later ("convert to a full-time position upon graduation") doesn't count, and neither do two separate fields that happen to sit on adjacent lines ("Job Type: Full Time" / "Position Type: Intern").
+- **Job type cross-check looks past an "Internship" chip.** When LinkedIn's header shows "Internship" before "Part-time" or "Full-time", the cross-check now uses the hours chip instead of giving up.
 
 ## v3.4.0
 

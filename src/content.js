@@ -86,7 +86,8 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
           "siftPaused" in changes ||
           "dimFiltered" in changes ||
           "hideFiltered" in changes ||
-          "jobHintsEnabled" in changes
+          "jobHintsEnabled" in changes ||
+          "repostedRedFlag" in changes
         ) {
           if (state.siftPaused && state.scanning) state.scanAbort = true;
           syncCardDisplay();

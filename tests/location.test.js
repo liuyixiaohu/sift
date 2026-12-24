@@ -95,6 +95,12 @@ describe("job type cross-check", () => {
     ]);
   });
 
+  it("looks past an Internship chip to a Part-time chip", () => {
+    expect(
+      jobTypeHint(["Internship", "Part-time"], hintsOf("This is a full-time, hybrid position."))
+    ).toMatchObject({ reason: "hintTypeConflict" });
+  });
+
   it("says nothing for an Internship chip (it doesn't describe hours)", () => {
     expect(jobTypeHint(["On-site", "Internship"], hintsOf("part time spring intern"))).toBeNull();
   });

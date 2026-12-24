@@ -746,6 +746,7 @@ import {
     const detectToggles = [
       ["Flag No Sponsor jobs", "sponsorCheckEnabled"],
       ["Flag Unpaid jobs", "unpaidCheckEnabled"],
+      ["Count Reposted as a red flag", "repostedRedFlag"],
       ["Auto-skip flagged companies", "autoSkipDetected"],
       ["Ask before auto-skipping a company", "autoSkipAsk"],
       ["Show job detail hints (Summer, Part-time…)", "jobHintsEnabled"],

@@ -15,6 +15,7 @@ import {
 import { saveValue } from "./jobs/storage.js";
 import { showToast } from "./jobs/toast.js";
 import { JOBS_PAGE_SETTING_KEYS } from "./shared/setting-keys.js";
+import { collectVisibleJobs } from "./jobs/export.js";
 
 if (chrome.runtime?.id && !window.__ljContentLoaded) {
   window.__ljContentLoaded = true;
@@ -62,6 +63,28 @@ if (chrome.runtime?.id && !window.__ljContentLoaded) {
 
   attachRouteHandlers({ init, renderLists });
   bootstrapJobsObserver({ renderLists });
+
+  // ==================== Popup ↔ Page Messages (Jobs Export) ====================
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === "SIFT_JOBS_CHECK") {
+      sendResponse({ isJobsSearch: isSearchPage() });
+      return false;
+    }
+    if (msg?.type === "SIFT_EXPORT_JOBS") {
+      if (!isSearchPage()) {
+        sendResponse({ jobs: [] });
+        return false;
+      }
+      try {
+        sendResponse({ jobs: collectVisibleJobs() });
+      } catch (err) {
+        console.warn("[Sift] collectVisibleJobs threw:", err);
+        sendResponse({ error: err?.message || String(err) });
+      }
+      return false;
+    }
+    return false;
+  });
 
   // ==================== Popup ↔ Page Sync ====================
   // Apply popup setting changes live. Ignore stats/statsAllTime keys to avoid

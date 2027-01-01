@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.6.0
+
+Both additions work with your existing lists and defaults, so existing users see the same filtering as before.
+
+### Added
+- **Companies tab** in the popup to view, search, add, and remove skipped companies. Changes stay in sync with the Controls tab.
+- **Export jobs** button in the popup (shown only on LinkedIn `/jobs/search-results/` pages) that downloads the currently visible, non-hidden jobs as `sift-jobs-YYYY-MM-DD.csv` with UTF-8 BOM. Columns: `title`, `company`, `location`, `workplace type`, `posted time`, `job URL`, `sift flag` (`dimmed` for dimmed cards, blank otherwise), and `date exported`. Everything runs locally in your browser — no network requests, no pagination, and nothing leaves the page.
+
+### Fixed
+- **Companies tab handles non-string entries** safely instead of failing if `skippedCompanies` contains unexpected values.
+
 ## v3.5.0
 
 Everything new is off by default or keeps today's behavior, so existing users see the same dimming, hiding and skipping as before. The visible changes for everyone are the badge position, the panel staying on screen, and fewer wrong job-detail hints.

@@ -641,6 +641,17 @@ body {
   background: #2c333a;
 }
 
+.export-jobs-btn {
+  padding: 8px 12px;
+  font-size: 13px;
+  margin-top: -6px;
+  margin-bottom: 14px;
+}
+
+.export-jobs-btn[hidden] {
+  display: none;
+}
+
 .data-btn-import {
   background: #fff;
   color: #1F2328;

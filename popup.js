@@ -12,6 +12,46 @@
     return n < 995e4 ? (n / 1e6).toFixed(1) + "M" : Math.round(n / 1e6) + "M";
   }
 
+  // src/shared/jobs-export.js
+  var UTF8_BOM = "\uFEFF";
+  var JOBS_EXPORT_HEADERS = [
+    "title",
+    "company",
+    "location",
+    "workplace type",
+    "posted time",
+    "job URL",
+    "sift flag",
+    "date exported"
+  ];
+  function escapeCsvField(value) {
+    const str = value == null ? "" : String(value);
+    if (/[",\r\n]/.test(str)) {
+      return '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+  }
+  function jobsExportFilename(dateExported) {
+    return "sift-jobs-" + dateExported + ".csv";
+  }
+  function jobsToCsv(jobs, dateExported) {
+    const rows = [JOBS_EXPORT_HEADERS.map(escapeCsvField).join(",")];
+    for (const job of jobs || []) {
+      const row = [
+        job.title || "",
+        job.company || "",
+        job.location || "",
+        job.workplaceType || "",
+        job.postedTime || "",
+        job.url || "",
+        job.siftFlag || "",
+        dateExported || ""
+      ];
+      rows.push(row.map(escapeCsvField).join(","));
+    }
+    return UTF8_BOM + rows.join("\r\n");
+  }
+
   // src/shared/defaults.js
   var SIFT_DEFAULTS = {
     // Storage schema version — bumped via src/shared/schema.js#migrate when
@@ -671,6 +711,71 @@
       refreshBtn.addEventListener("click", refresh);
       refresh();
     }
+    function buildExportJobsButton(container) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "data-btn data-btn-export export-jobs-btn";
+      btn.textContent = "Export jobs";
+      btn.hidden = true;
+      container.appendChild(btn);
+      function queryActiveTab(cb) {
+        chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+          const tab = tabs && tabs[0];
+          if (tab?.id == null || tab.url && !tab.url.startsWith("https://www.linkedin.com/")) {
+            cb(null);
+            return;
+          }
+          cb(tab);
+        });
+      }
+      queryActiveTab(function(tab) {
+        if (!tab) return;
+        chrome.tabs.sendMessage(tab.id, { type: "SIFT_JOBS_CHECK" }, function(res) {
+          if (chrome.runtime.lastError || !res?.isJobsSearch) return;
+          btn.hidden = false;
+        });
+      });
+      let exporting = false;
+      btn.addEventListener("click", function() {
+        if (exporting) return;
+        exporting = true;
+        queryActiveTab(function(tab) {
+          if (!tab) {
+            exporting = false;
+            showToast("Open a LinkedIn jobs search page to export");
+            return;
+          }
+          chrome.tabs.sendMessage(tab.id, { type: "SIFT_EXPORT_JOBS" }, function(res) {
+            exporting = false;
+            if (chrome.runtime.lastError || !res) {
+              showToast("Could not read jobs \u2014 reload LinkedIn and try again");
+              return;
+            }
+            if (res.error) {
+              showToast("Export failed: " + res.error);
+              return;
+            }
+            const jobs = Array.isArray(res.jobs) ? res.jobs : [];
+            if (jobs.length === 0) {
+              showToast("No visible jobs to export");
+              return;
+            }
+            const today = getTodayString();
+            const csv = jobsToCsv(jobs, today);
+            const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = jobsExportFilename(today);
+            a.click();
+            setTimeout(function() {
+              URL.revokeObjectURL(url);
+            }, 1e3);
+            showToast("Exported " + jobs.length + " job" + (jobs.length === 1 ? "" : "s"));
+          });
+        });
+      });
+    }
     function buildPauseRow(container, paused) {
       const wrap = document.createElement("div");
       wrap.className = "pause-row";
@@ -712,6 +817,7 @@
       container.innerHTML = "";
       buildPauseRow(container, !!settings.siftPaused);
       buildDiagnosticPanel(container, settings);
+      buildExportJobsButton(container);
       let feedGroup = document.createElement("div");
       feedGroup.className = "section-group";
       let feedTitle = document.createElement("div");

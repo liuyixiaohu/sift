@@ -678,7 +678,16 @@ body {
   font-size: 12px;
   color: #5A636B;
   text-align: center;
+}
+
+.data-section > .data-description {
   margin-top: -6px;
+}
+
+.data-reset-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .data-file-input {

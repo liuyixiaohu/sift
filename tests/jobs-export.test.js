@@ -316,4 +316,46 @@ describe("collectVisibleJobs", () => {
       },
     ]);
   });
+
+  it("falls back to componentkey job-card-component-ref-<id> when cards have no links", () => {
+    const document = installSearchDom(`
+      <div class="list">
+        <div class="card" id="nested-key">
+          <div componentkey="job-card-component-ref-4490619154">
+            <button aria-label="Dismiss Staff Engineer job"></button>
+          </div>
+        </div>
+        <div class="card" id="self-key" componentkey="job-card-component-ref-9988776655">
+          <button aria-label="Dismiss Designer job"></button>
+        </div>
+        <div class="card" id="bad-key">
+          <div componentkey="job-card-component-ref-not-a-number">
+            <button aria-label="Dismiss Analyst job"></button>
+          </div>
+        </div>
+        <div class="card" id="skip-bad-key">
+          <div componentkey="job-card-component-ref-abc"></div>
+          <div componentkey="job-card-component-ref-1234567890">
+            <button aria-label="Dismiss QA Engineer job"></button>
+          </div>
+        </div>
+      </div>
+    `);
+
+    setInnerText(document.getElementById("nested-key"), ["Staff Engineer", "Acme", "SF, CA"]);
+    setInnerText(document.getElementById("self-key"), ["Designer", "Beta", "NY, NY"]);
+    setInnerText(document.getElementById("bad-key"), ["Analyst", "Gamma", "LA, CA"]);
+    setInnerText(document.getElementById("skip-bad-key"), ["QA Engineer", "Delta", "Austin, TX"]);
+
+    expect(getJobUrl(document.getElementById("nested-key"))).toBe(
+      "https://www.linkedin.com/jobs/view/4490619154/"
+    );
+    expect(getJobUrl(document.getElementById("self-key"))).toBe(
+      "https://www.linkedin.com/jobs/view/9988776655/"
+    );
+    expect(getJobUrl(document.getElementById("bad-key"))).toBe("");
+    expect(getJobUrl(document.getElementById("skip-bad-key"))).toBe(
+      "https://www.linkedin.com/jobs/view/1234567890/"
+    );
+  });
 });

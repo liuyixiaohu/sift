@@ -1981,6 +1981,7 @@
     }
     return true;
   }
+  var COMPONENT_KEY_RE = /^job-card-component-ref-(\d+)$/;
   function getJobUrl(card) {
     const baseHref = typeof location !== "undefined" ? location.href : "https://www.linkedin.com/";
     const links = card.querySelectorAll("a");
@@ -2007,6 +2008,17 @@
     const jobId = getCardJobId(card);
     if (jobId && /^\d+$/.test(jobId)) {
       return `https://www.linkedin.com/jobs/view/${jobId}/`;
+    }
+    const keyEls = [
+      ...card.matches?.('[componentkey^="job-card-component-ref-"]') ? [card] : [],
+      ...card.querySelectorAll?.('[componentkey^="job-card-component-ref-"]') || []
+    ];
+    for (const el2 of keyEls) {
+      const key = el2.getAttribute?.("componentkey") || "";
+      const match = key.match(COMPONENT_KEY_RE);
+      if (match) {
+        return `https://www.linkedin.com/jobs/view/${match[1]}/`;
+      }
     }
     return "";
   }

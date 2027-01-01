@@ -59,6 +59,7 @@ Filter your LinkedIn feed and spot jobs worth a closer look.
 ### Control Center
 
 - Controls tab: all toggles and filter lists in one place
+- Companies tab: view, search, add, and remove skipped companies (handles long lists)
 - Stats tab: daily and all-time counters for every filter action
 - Data tab: export and import settings as JSON (with validation), monitor storage usage, reset to defaults
 

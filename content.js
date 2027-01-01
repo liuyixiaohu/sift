@@ -201,6 +201,10 @@
     const lower = item.toLowerCase();
     return list.some((x) => typeof x === "string" && x.toLowerCase() === lower);
   }
+  function parseListInput(raw) {
+    if (typeof raw !== "string") return [];
+    return raw.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+  }
   function addUnique(list, item) {
     if (containsCi(list, item)) return false;
     list.push(item);
@@ -1694,7 +1698,7 @@
       }
     });
     function batchAdd(raw, list, storageKey) {
-      const items = raw.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+      const items = parseListInput(raw);
       let added = 0;
       items.forEach((name) => {
         if (addUnique(list, name)) added++;

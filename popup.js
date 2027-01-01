@@ -1151,7 +1151,7 @@
         latestItems = Array.isArray(items) ? items : [];
         const query = currentFilter;
         const filtered = query ? latestItems.filter(function(name) {
-          return name.toLowerCase().includes(query);
+          return typeof name === "string" && name.toLowerCase().includes(query);
         }) : latestItems;
         countEl.textContent = formatCompanyCount(latestItems.length, filtered.length, !!query);
         listEl.innerHTML = "";
@@ -1171,6 +1171,7 @@
         }
         let frag = document.createDocumentFragment();
         filtered.forEach(function(company) {
+          if (typeof company !== "string") return;
           let row = document.createElement("div");
           row.className = "list-item";
           let nameSpan = document.createElement("span");

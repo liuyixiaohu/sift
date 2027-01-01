@@ -1060,7 +1060,7 @@ import {
       const query = currentFilter;
       const filtered = query
         ? latestItems.filter(function (name) {
-            return name.toLowerCase().includes(query);
+            return typeof name === "string" && name.toLowerCase().includes(query);
           })
         : latestItems;
 
@@ -1085,6 +1085,7 @@ import {
 
       let frag = document.createDocumentFragment();
       filtered.forEach(function (company) {
+        if (typeof company !== "string") return;
         let row = document.createElement("div");
         row.className = "list-item";
 

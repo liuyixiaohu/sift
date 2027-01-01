@@ -163,4 +163,19 @@ describe("Companies tab in popup", () => {
     expect(tab.querySelector(".list-count").textContent).toBe("550 companies");
     expect(tab.querySelectorAll(".companies-list .list-item")).toHaveLength(550);
   });
+
+  it("ignores non-string entries when rendering and searching", () => {
+    const { document } = mountPopup({
+      skippedCompanies: ["Acme", null, 42, { name: "Bad" }, "Initech"],
+    });
+
+    const tab = document.getElementById("tab-companies");
+    expect(tab.querySelectorAll(".companies-list .list-item")).toHaveLength(2);
+
+    const search = tab.querySelector('input[aria-label="Search skipped companies"]');
+    search.value = "acme";
+    search.dispatchEvent(new document.defaultView.Event("input"));
+    expect(tab.querySelectorAll(".companies-list .list-item")).toHaveLength(1);
+    expect(tab.querySelector(".companies-list .list-item span").textContent).toBe("Acme");
+  });
 });

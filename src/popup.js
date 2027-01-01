@@ -2,7 +2,7 @@ import { getTodayString, formatNumber } from "./shared/stats.js";
 import { jobsExportFilename, jobsToCsv } from "./shared/jobs-export.js";
 import { SIFT_DEFAULTS, SIFT_STATS_DEFAULTS } from "./shared/defaults.js";
 import { relevantCountsFor } from "./shared/diag.js";
-import { addUnique, removeCi } from "./shared/lists.js";
+import { addUnique, parseListInput, removeCi } from "./shared/lists.js";
 import { FEED_KEYWORD_MATCH_MODES, validateKeywords } from "./shared/matching.js";
 import {
   estimateBytes,
@@ -591,6 +591,10 @@ import {
 
   // === Controls Tab ===
 
+  // Cross-tab renderers kept in sync when skippedCompanies changes.
+  let syncCompaniesFromControls = null;
+  let syncControlsCompanies = null;
+
   function buildControlsTab(settings) {
     let container = document.getElementById("tab-controls");
     container.innerHTML = "";
@@ -856,12 +860,7 @@ import {
     // Mirrors the jobs-page panel's batchAdd UX so editing from either place
     // feels the same. Returns added count.
     function addToList(rawText, list, storageKey, render, itemNoun) {
-      const incoming = rawText
-        .split(/[,\n]+/)
-        .map(function (s) {
-          return s.trim();
-        })
-        .filter(Boolean);
+      const incoming = parseListInput(rawText);
       let added = 0;
       incoming.forEach(function (item) {
         if (addUnique(list, item)) added++;
@@ -873,6 +872,7 @@ import {
         render(list);
         showToast(added + " " + itemNoun + (added > 1 ? "s" : "") + " added");
       }
+      return added;
     }
 
     // Skipped Companies — input row + list
@@ -901,14 +901,25 @@ import {
           autoSkippedCompanies: settings.autoSkippedCompanies,
         });
         renderCompanies(settings.skippedCompanies);
+        if (syncCompaniesFromControls) syncCompaniesFromControls(settings.skippedCompanies);
       }
     );
+    syncControlsCompanies = renderCompanies;
     renderCompanies(settings.skippedCompanies);
 
     function submitCompanyAdd() {
       const val = companyAddInput.value.trim();
       if (!val) return;
-      addToList(val, settings.skippedCompanies, "skippedCompanies", renderCompanies, "company");
+      const added = addToList(
+        val,
+        settings.skippedCompanies,
+        "skippedCompanies",
+        renderCompanies,
+        "company"
+      );
+      if (added > 0 && syncCompaniesFromControls) {
+        syncCompaniesFromControls(settings.skippedCompanies);
+      }
       companyAddInput.value = "";
     }
     companyAddBtn.addEventListener("click", submitCompanyAdd);
@@ -1048,6 +1059,177 @@ import {
 
     container.appendChild(jobsGroup);
 
+  }
+
+  // === Companies Tab ===
+
+  function formatCompanyCount(total, shown, filtering) {
+    if (filtering) return shown + " of " + total;
+    return total + " " + (total === 1 ? "company" : "companies");
+  }
+
+  function buildCompaniesTab(settings) {
+    let container = document.getElementById("tab-companies");
+    if (!container) return;
+    container.innerHTML = "";
+
+    let section = document.createElement("div");
+    section.className = "section-group";
+
+    // Header with live count
+    let header = document.createElement("div");
+    header.className = "list-header";
+    let labelEl = document.createElement("span");
+    labelEl.className = "list-label";
+    labelEl.textContent = "Skipped Companies";
+    let countEl = document.createElement("span");
+    countEl.className = "list-count";
+    header.appendChild(labelEl);
+    header.appendChild(countEl);
+
+    // Add row (supports single or comma/newline-separated names)
+    let addRow = document.createElement("div");
+    addRow.className = "companies-add-row";
+    let addInput = document.createElement("input");
+    addInput.type = "text";
+    addInput.className = "list-search-input";
+    addInput.placeholder = "Add company (or comma-separated)…";
+    addInput.setAttribute("aria-label", "Add company to skip list");
+    let addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "list-add-btn";
+    addBtn.textContent = "+";
+    addBtn.title = "Add company";
+    addBtn.setAttribute("aria-label", "Add company");
+    addRow.appendChild(addInput);
+    addRow.appendChild(addBtn);
+
+    // Search row
+    let searchRow = document.createElement("div");
+    searchRow.className = "list-search-row";
+    let searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "list-search-input";
+    searchInput.placeholder = "Search skipped companies…";
+    searchInput.setAttribute("aria-label", "Search skipped companies");
+    searchRow.appendChild(searchInput);
+
+    // Full scrollable list (shows all entries, including 500+)
+    let listEl = document.createElement("div");
+    listEl.className = "companies-list";
+
+    section.appendChild(header);
+    section.appendChild(addRow);
+    section.appendChild(searchRow);
+    section.appendChild(listEl);
+    container.appendChild(section);
+
+    let currentFilter = "";
+    let latestItems = settings.skippedCompanies;
+
+    function render(items) {
+      latestItems = Array.isArray(items) ? items : [];
+      const query = currentFilter;
+      const filtered = query
+        ? latestItems.filter(function (name) {
+            return typeof name === "string" && name.toLowerCase().includes(query);
+          })
+        : latestItems;
+
+      countEl.textContent = formatCompanyCount(latestItems.length, filtered.length, !!query);
+      listEl.innerHTML = "";
+
+      if (latestItems.length === 0) {
+        let empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No skipped companies yet";
+        listEl.appendChild(empty);
+        return;
+      }
+
+      if (filtered.length === 0) {
+        let empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No companies match \u201c" + searchInput.value.trim() + "\u201d";
+        listEl.appendChild(empty);
+        return;
+      }
+
+      let frag = document.createDocumentFragment();
+      filtered.forEach(function (company) {
+        if (typeof company !== "string") return;
+        let row = document.createElement("div");
+        row.className = "list-item";
+
+        let nameSpan = document.createElement("span");
+        nameSpan.textContent = company;
+        nameSpan.title = company;
+
+        let removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "list-item-remove";
+        removeBtn.textContent = "\u00d7";
+        removeBtn.title = "Remove " + company;
+        removeBtn.setAttribute("aria-label", "Remove " + company);
+        removeBtn.addEventListener("click", function () {
+          removeCi(settings.skippedCompanies, company);
+          removeCi(settings.autoSkippedCompanies, company);
+          chrome.storage.local.set({
+            skippedCompanies: settings.skippedCompanies,
+            autoSkippedCompanies: settings.autoSkippedCompanies,
+          });
+          render(settings.skippedCompanies);
+          if (syncControlsCompanies) syncControlsCompanies(settings.skippedCompanies);
+        });
+
+        row.appendChild(nameSpan);
+        row.appendChild(removeBtn);
+        frag.appendChild(row);
+      });
+      listEl.appendChild(frag);
+    }
+
+    function submitAdd() {
+      const incoming = parseListInput(addInput.value);
+      if (incoming.length === 0) return;
+      let added = 0;
+      incoming.forEach(function (name) {
+        if (addUnique(settings.skippedCompanies, name)) added++;
+      });
+      addInput.value = "";
+      if (added === 0) {
+        showToast(
+          incoming.length === 1
+            ? "\u201c" + incoming[0] + "\u201d already skipped"
+            : "All already skipped"
+        );
+        return;
+      }
+      chrome.storage.local.set({ skippedCompanies: settings.skippedCompanies });
+      render(settings.skippedCompanies);
+      if (syncControlsCompanies) syncControlsCompanies(settings.skippedCompanies);
+      showToast(added + " " + (added === 1 ? "company" : "companies") + " added");
+    }
+
+    addBtn.addEventListener("click", submitAdd);
+    addInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") submitAdd();
+    });
+
+    searchInput.addEventListener("input", function () {
+      currentFilter = searchInput.value.trim().toLowerCase();
+      render(latestItems);
+    });
+    searchInput.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && searchInput.value) {
+        searchInput.value = "";
+        currentFilter = "";
+        render(latestItems);
+      }
+    });
+
+    syncCompaniesFromControls = render;
+    render(settings.skippedCompanies);
   }
 
   // === Stats Tab ===
@@ -1403,6 +1585,7 @@ import {
     let allKeys = Object.assign({}, CONTROLS_DEFAULTS, STATS_DEFAULTS);
     chrome.storage.local.get(allKeys, function (data) {
       buildControlsTab(data);
+      buildCompaniesTab(data);
       buildStatsTab(data.stats, data.statsAllTime);
       buildDataTab();
       startStatsRefresh();

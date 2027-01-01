@@ -4,6 +4,7 @@ import {
   containsCi,
   containsWordOf,
   matchesWholeWord,
+  parseListInput,
   removeCi,
 } from "../src/shared/lists.js";
 
@@ -194,5 +195,36 @@ describe("containsWordOf", () => {
     expect(containsWordOf("Senior Software Engineer", skip)).toBe(false);
     expect(containsWordOf("Internship Coordinator", skip)).toBe(false);
     expect(containsWordOf("Internal Tools Engineer", skip)).toBe(false);
+  });
+
+  it("handles 550+ entries with case-insensitive add and remove", () => {
+    const list = Array.from({ length: 550 }, (_, i) => `Company ${i + 1}`);
+    expect(addUnique(list, "company 100")).toBe(false);
+    expect(addUnique(list, "Brand New Co")).toBe(true);
+    expect(list).toHaveLength(551);
+    expect(removeCi(list, "COMPANY 550")).toBe(1);
+    expect(list).toHaveLength(550);
+  });
+});
+
+describe("parseListInput", () => {
+  it("trims whitespace and drops empty entries", () => {
+    expect(parseListInput("  Acme  ")).toEqual(["Acme"]);
+    expect(parseListInput("   ")).toEqual([]);
+    expect(parseListInput("")).toEqual([]);
+  });
+
+  it("splits comma and newline separated input like the Jobs panel", () => {
+    expect(parseListInput("Acme, Initech\nStark, , Umbrella\n")).toEqual([
+      "Acme",
+      "Initech",
+      "Stark",
+      "Umbrella",
+    ]);
+  });
+
+  it("returns empty array for non-string input", () => {
+    expect(parseListInput(null)).toEqual([]);
+    expect(parseListInput(undefined)).toEqual([]);
   });
 });

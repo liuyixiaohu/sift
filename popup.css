@@ -477,6 +477,52 @@ body {
   color: #B5AFA6;
 }
 
+/* === Companies Tab === */
+
+.companies-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.companies-add-row .list-search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.companies-list {
+  max-height: 330px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.companies-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.companies-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.companies-list::-webkit-scrollbar-thumb {
+  background: #E4DDD2;
+  border-radius: 3px;
+}
+
+.companies-list::-webkit-scrollbar-thumb:hover {
+  background: #D9797B;
+}
+
+.companies-list .list-item {
+  padding: 4px 2px;
+  border-bottom: 1px solid rgba(228, 221, 210, 0.45);
+}
+
+.companies-list .list-item:last-child {
+  border-bottom: none;
+}
+
 /* === Stats Tab ===
  * One row per metric showing `today · all-time`. Today is the focus
  * (accent color, bold); all-time is reference (muted gray). A faded today

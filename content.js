@@ -1953,6 +1953,119 @@
     "repostedRedFlag"
   ]);
 
+  // src/jobs/export.js
+  var WORKPLACE_EXACT_RE = /^(on-site|hybrid|remote)$/i;
+  var WORKPLACE_CANONICAL = {
+    "on-site": "On-site",
+    hybrid: "Hybrid",
+    remote: "Remote"
+  };
+  var POSTED_TIME_RE = /^(?:reposted\s+)?(?:\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago|\d+\s*(?:s|m|min|mins|h|hr|hrs|d|w|wk|wks|mo|mos|y|yr|yrs)\s+ago|just now|today|yesterday)$/i;
+  function isHiddenByStyle(el2) {
+    if (!el2) return false;
+    if (el2.hidden) return true;
+    if (typeof getComputedStyle !== "function") return false;
+    const style = getComputedStyle(el2);
+    return style?.display === "none" || style?.visibility === "hidden";
+  }
+  function isCardVisibleForExport(card) {
+    if (!card) return false;
+    if (card.classList?.contains("lj-card-hidden") || card.querySelector?.(".lj-card-hidden")) {
+      return false;
+    }
+    const visibleEl = getVisibleEl(card);
+    if (visibleEl.classList?.contains("lj-card-hidden")) return false;
+    const stopAt = typeof document !== "undefined" ? document.body : null;
+    for (let node = visibleEl; node && node !== stopAt; node = node.parentElement) {
+      if (isHiddenByStyle(node)) return false;
+    }
+    return true;
+  }
+  function getJobUrl(card) {
+    const baseHref = typeof location !== "undefined" ? location.href : "https://www.linkedin.com/";
+    const links = card.querySelectorAll("a");
+    let fallbackJobId = null;
+    for (const link of links) {
+      const rawHref = link.getAttribute?.("href") || link.href || "";
+      if (!rawHref) continue;
+      try {
+        const parsed = new URL(rawHref, baseHref);
+        const viewMatch = parsed.pathname.match(/\/jobs\/view\/(\d+)/);
+        if (viewMatch) {
+          return `${parsed.origin}/jobs/view/${viewMatch[1]}/`;
+        }
+        if (!fallbackJobId) {
+          const paramId = parsed.searchParams.get("currentJobId");
+          if (paramId && /^\d+$/.test(paramId)) {
+            fallbackJobId = `${parsed.origin}/jobs/view/${paramId}/`;
+          }
+        }
+      } catch {
+      }
+    }
+    if (fallbackJobId) return fallbackJobId;
+    const jobId = getCardJobId(card);
+    if (jobId && /^\d+$/.test(jobId)) {
+      return `https://www.linkedin.com/jobs/view/${jobId}/`;
+    }
+    return "";
+  }
+  function getWorkplaceType(card, parsedWorkplace) {
+    if (parsedWorkplace) return parsedWorkplace;
+    for (const el2 of card.querySelectorAll("span, li, div, p")) {
+      if (el2.children.length > 0 || el2.closest(".lj-badges")) continue;
+      const text = el2.textContent.trim();
+      const match = text.match(WORKPLACE_EXACT_RE);
+      if (match) return WORKPLACE_CANONICAL[match[1].toLowerCase()] || "";
+    }
+    return "";
+  }
+  function matchPostedTimeSegment(text) {
+    if (!text) return "";
+    for (const part of text.split(/[·•]/)) {
+      const trimmed = part.trim();
+      if (POSTED_TIME_RE.test(trimmed)) return trimmed;
+    }
+    return "";
+  }
+  function getJobPostedTime(card) {
+    for (const timeEl of card.querySelectorAll("time")) {
+      if (timeEl.closest(".lj-badges")) continue;
+      const match = matchPostedTimeSegment(timeEl.textContent.trim());
+      if (match) return match;
+    }
+    for (const el2 of card.querySelectorAll("span, li, p, strong")) {
+      if (el2.children.length > 0 || el2.closest(".lj-badges")) continue;
+      const match = matchPostedTimeSegment(el2.textContent.trim());
+      if (match) return match;
+    }
+    return "";
+  }
+  function collectVisibleJobs() {
+    clearCardTextCache();
+    const cards = getJobCards();
+    const jobs = [];
+    for (const card of cards) {
+      if (!isCardVisibleForExport(card)) continue;
+      const title = getJobTitle(card);
+      const company = getCompanyName(card);
+      const url = getJobUrl(card);
+      if (!title && !company && !url) continue;
+      const rawLocation = getJobLocation(card);
+      const hasLocation = looksLikeLocation(rawLocation);
+      const parsedLocation = hasLocation ? parseLocationLine(rawLocation) : { place: "", workplace: "" };
+      jobs.push({
+        title,
+        company,
+        location: parsedLocation.place,
+        workplaceType: getWorkplaceType(card, parsedLocation.workplace),
+        postedTime: getJobPostedTime(card),
+        url
+      });
+    }
+    return jobs;
+  }
+
   // src/content.js
   if (chrome.runtime?.id && !window.__ljContentLoaded) {
     window.__ljContentLoaded = true;
@@ -1986,6 +2099,26 @@
     }
     attachRouteHandlers({ init, renderLists });
     bootstrapJobsObserver({ renderLists });
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type === "SIFT_JOBS_CHECK") {
+        sendResponse({ isJobsSearch: isSearchPage() });
+        return false;
+      }
+      if (msg?.type === "SIFT_EXPORT_JOBS") {
+        if (!isSearchPage()) {
+          sendResponse({ jobs: [] });
+          return false;
+        }
+        try {
+          sendResponse({ jobs: collectVisibleJobs() });
+        } catch (err) {
+          console.warn("[Sift] collectVisibleJobs threw:", err);
+          sendResponse({ error: err?.message || String(err) });
+        }
+        return false;
+      }
+      return false;
+    });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
       if (!Object.keys(changes).some((k) => JOBS_PAGE_SETTING_KEYS.has(k))) return;

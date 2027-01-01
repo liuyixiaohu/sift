@@ -1,4 +1,5 @@
 import { getTodayString, formatNumber } from "./shared/stats.js";
+import { jobsExportFilename, jobsToCsv } from "./shared/jobs-export.js";
 import { SIFT_DEFAULTS, SIFT_STATS_DEFAULTS } from "./shared/defaults.js";
 import { relevantCountsFor } from "./shared/diag.js";
 import { addUnique, removeCi } from "./shared/lists.js";
@@ -470,6 +471,76 @@ import {
     refresh();
   }
 
+  // === Export visible jobs button (jobs search pages only) ===
+  function buildExportJobsButton(container) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "data-btn data-btn-export export-jobs-btn";
+    btn.textContent = "Export jobs";
+    btn.hidden = true;
+    container.appendChild(btn);
+
+    function queryActiveTab(cb) {
+      chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+        const tab = tabs && tabs[0];
+        if (tab?.id == null || (tab.url && !tab.url.startsWith("https://www.linkedin.com/"))) {
+          cb(null);
+          return;
+        }
+        cb(tab);
+      });
+    }
+
+    queryActiveTab(function (tab) {
+      if (!tab) return;
+      chrome.tabs.sendMessage(tab.id, { type: "SIFT_JOBS_CHECK" }, function (res) {
+        if (chrome.runtime.lastError || !res?.isJobsSearch) return;
+        btn.hidden = false;
+      });
+    });
+
+    let exporting = false;
+    btn.addEventListener("click", function () {
+      if (exporting) return;
+      exporting = true;
+      queryActiveTab(function (tab) {
+        if (!tab) {
+          exporting = false;
+          showToast("Open a LinkedIn jobs search page to export");
+          return;
+        }
+        chrome.tabs.sendMessage(tab.id, { type: "SIFT_EXPORT_JOBS" }, function (res) {
+          exporting = false;
+          if (chrome.runtime.lastError || !res) {
+            showToast("Could not read jobs — reload LinkedIn and try again");
+            return;
+          }
+          if (res.error) {
+            showToast("Export failed: " + res.error);
+            return;
+          }
+          const jobs = Array.isArray(res.jobs) ? res.jobs : [];
+          if (jobs.length === 0) {
+            showToast("No visible jobs to export");
+            return;
+          }
+          const today = getTodayString();
+          const csv = jobsToCsv(jobs, today);
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = jobsExportFilename(today);
+          a.click();
+          setTimeout(function () {
+            URL.revokeObjectURL(url);
+          }, 1000);
+          showToast("Exported " + jobs.length + " job" + (jobs.length === 1 ? "" : "s"));
+        });
+      });
+    });
+  }
+
   // === Master pause toggle ===
   // Single switch at the top of Controls that suspends all filtering and
   // hiding across feed, profile, network, and jobs pages. Diagnostic counts
@@ -526,6 +597,7 @@ import {
 
     buildPauseRow(container, !!settings.siftPaused);
     buildDiagnosticPanel(container, settings);
+    buildExportJobsButton(container);
 
     // --- Feed Controls ---
     let feedGroup = document.createElement("div");

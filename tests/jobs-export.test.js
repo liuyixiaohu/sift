@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseHTML } from "linkedom";
 import {
   JOBS_EXPORT_HEADERS,
+  UTF8_BOM,
   escapeCsvField,
   jobsExportFilename,
   jobsToCsv,
@@ -47,6 +48,7 @@ describe("CSV helpers", () => {
       "workplace type",
       "posted time",
       "job URL",
+      "sift flag",
       "date exported",
     ]);
     expect(jobsExportFilename("2027-01-01")).toBe("sift-jobs-2027-01-01.csv");
@@ -63,16 +65,17 @@ describe("CSV helpers", () => {
     expect(escapeCsvField(undefined)).toBe("");
   });
 
-  it("serializes jobs to CSV with blank missing fields and CRLF line endings", () => {
+  it("serializes jobs to CSV with UTF-8 BOM, blank missing fields, and CRLF line endings", () => {
     const csv = jobsToCsv(
       [
         {
           title: 'Staff Engineer, "Platform"',
-          company: "Acme Corp",
+          company: "Café Zürich GmbH",
           location: "San Francisco, CA",
           workplaceType: "Hybrid",
           postedTime: "2 days ago",
           url: "https://www.linkedin.com/jobs/view/123456/",
+          siftFlag: "dimmed",
         },
         {
           title: "Backend Engineer",
@@ -81,17 +84,20 @@ describe("CSV helpers", () => {
           workplaceType: "",
           postedTime: "",
           url: "",
+          siftFlag: "",
         },
       ],
       "2027-01-01"
     );
 
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
     expect(csv).toBe(
-      [
-        "title,company,location,workplace type,posted time,job URL,date exported",
-        '"Staff Engineer, ""Platform""",Acme Corp,"San Francisco, CA",Hybrid,2 days ago,https://www.linkedin.com/jobs/view/123456/,2027-01-01',
-        'Backend Engineer,"Beta\nLabs",,,,,2027-01-01',
-      ].join("\r\n")
+      UTF8_BOM +
+        [
+          "title,company,location,workplace type,posted time,job URL,sift flag,date exported",
+          '"Staff Engineer, ""Platform""",Café Zürich GmbH,"San Francisco, CA",Hybrid,2 days ago,https://www.linkedin.com/jobs/view/123456/,dimmed,2027-01-01',
+          'Backend Engineer,"Beta\nLabs",,,,,,2027-01-01',
+        ].join("\r\n")
     );
   });
 });
@@ -153,6 +159,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "On-site",
         postedTime: "2 days ago",
         url: "https://www.linkedin.com/jobs/view/1001/",
+        siftFlag: "",
       },
       {
         title: "Product Engineer",
@@ -161,6 +168,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "",
         postedTime: "1 week ago",
         url: "https://www.linkedin.com/jobs/view/2002/",
+        siftFlag: "",
       },
       {
         title: "Dimmed Role",
@@ -169,6 +177,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "",
         postedTime: "",
         url: "https://www.linkedin.com/jobs/view/4004/",
+        siftFlag: "dimmed",
       },
     ]);
   });
@@ -183,7 +192,7 @@ describe("collectVisibleJobs", () => {
           </div>
         </div>
         <div class="card" id="visible-contents" data-display="contents">
-          <div class="inner" data-display="block">
+          <div class="inner lj-card-dimmed" data-display="block">
             <a href="https://www.linkedin.com/jobs/view/2222/">Role B</a>
             <button aria-label="Dismiss Role B job"></button>
           </div>
@@ -208,6 +217,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "Remote",
         postedTime: "",
         url: "https://www.linkedin.com/jobs/view/2222/",
+        siftFlag: "dimmed",
       },
     ]);
   });
@@ -264,6 +274,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "Hybrid",
         postedTime: "Reposted 3 days ago",
         url: "https://www.linkedin.com/jobs/view/5005/",
+        siftFlag: "",
       },
       {
         title: "No ID Role",
@@ -272,6 +283,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "",
         postedTime: "",
         url: "",
+        siftFlag: "",
       },
     ]);
   });
@@ -300,6 +312,7 @@ describe("collectVisibleJobs", () => {
         workplaceType: "",
         postedTime: "",
         url: "https://www.linkedin.com/jobs/view/7777/",
+        siftFlag: "",
       },
     ]);
   });

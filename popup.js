@@ -13,6 +13,7 @@
   }
 
   // src/shared/jobs-export.js
+  var UTF8_BOM = "\uFEFF";
   var JOBS_EXPORT_HEADERS = [
     "title",
     "company",
@@ -20,6 +21,7 @@
     "workplace type",
     "posted time",
     "job URL",
+    "sift flag",
     "date exported"
   ];
   function escapeCsvField(value) {
@@ -42,11 +44,12 @@
         job.workplaceType || "",
         job.postedTime || "",
         job.url || "",
+        job.siftFlag || "",
         dateExported || ""
       ];
       rows.push(row.map(escapeCsvField).join(","));
     }
-    return rows.join("\r\n");
+    return UTF8_BOM + rows.join("\r\n");
   }
 
   // src/shared/defaults.js

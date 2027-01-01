@@ -127,6 +127,12 @@ export function getJobPostedTime(card) {
   return "";
 }
 
+function isCardDimmed(card) {
+  return !!(
+    card?.classList?.contains("lj-card-dimmed") || card?.querySelector?.(".lj-card-dimmed")
+  );
+}
+
 /**
  * Collects currently visible, non-hidden job cards from the live DOM.
  */
@@ -155,6 +161,7 @@ export function collectVisibleJobs() {
       workplaceType: getWorkplaceType(card, parsedLocation.workplace),
       postedTime: getJobPostedTime(card),
       url,
+      siftFlag: isCardDimmed(card) ? "dimmed" : "",
     });
   }
 

@@ -2041,6 +2041,9 @@
     }
     return "";
   }
+  function isCardDimmed(card) {
+    return !!(card?.classList?.contains("lj-card-dimmed") || card?.querySelector?.(".lj-card-dimmed"));
+  }
   function collectVisibleJobs() {
     clearCardTextCache();
     const cards = getJobCards();
@@ -2060,7 +2063,8 @@
         location: parsedLocation.place,
         workplaceType: getWorkplaceType(card, parsedLocation.workplace),
         postedTime: getJobPostedTime(card),
-        url
+        url,
+        siftFlag: isCardDimmed(card) ? "dimmed" : ""
       });
     }
     return jobs;

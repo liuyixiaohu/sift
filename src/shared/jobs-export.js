@@ -1,6 +1,8 @@
 // Pure CSV formatting helpers for exporting visible LinkedIn job listings.
 // No DOM, no chrome APIs, no side effects.
 
+export const UTF8_BOM = "\uFEFF";
+
 export const JOBS_EXPORT_HEADERS = [
   "title",
   "company",
@@ -8,6 +10,7 @@ export const JOBS_EXPORT_HEADERS = [
   "workplace type",
   "posted time",
   "job URL",
+  "sift flag",
   "date exported",
 ];
 
@@ -31,7 +34,8 @@ export function jobsExportFilename(dateExported) {
 }
 
 /**
- * Serialize extracted job rows into an RFC 4180 CSV string with header row.
+ * Serialize extracted job rows into an RFC 4180 CSV string with a UTF-8 BOM
+ * (so Excel opens non-ASCII text properly) and header row.
  */
 export function jobsToCsv(jobs, dateExported) {
   const rows = [JOBS_EXPORT_HEADERS.map(escapeCsvField).join(",")];
@@ -43,9 +47,10 @@ export function jobsToCsv(jobs, dateExported) {
       job.workplaceType || "",
       job.postedTime || "",
       job.url || "",
+      job.siftFlag || "",
       dateExported || "",
     ];
     rows.push(row.map(escapeCsvField).join(","));
   }
-  return rows.join("\r\n");
+  return UTF8_BOM + rows.join("\r\n");
 }

@@ -13,6 +13,19 @@ export function containsCi(list, item) {
 }
 
 /**
+ * Split a raw user-entered list string (comma- and/or newline-separated) into
+ * trimmed, non-empty entries. Matches the normalization used when skipping a
+ * company from the Jobs page (trim whitespace, drop empty entries).
+ */
+export function parseListInput(raw) {
+  if (typeof raw !== "string") return [];
+  return raw
+    .split(/[,\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
  * Push `item` to `list` if not already present (case-insensitive). Mutates the
  * list in place. Returns `true` if the item was added, `false` if it was a
  * duplicate. Successive calls in a loop dedupe against earlier additions in

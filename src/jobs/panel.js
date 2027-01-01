@@ -9,7 +9,7 @@ import { filterJobCards, refilterAll, unlabelCard } from "./labels.js";
 import { getActiveCard } from "./active.js";
 import { autoScanCards } from "./scan.js";
 import { showToast } from "./toast.js";
-import { addUnique, containsCi, removeCi } from "../shared/lists.js";
+import { addUnique, containsCi, parseListInput, removeCi } from "../shared/lists.js";
 
 // ==================== DOM-builder helper ====================
 export function el(tag, attrs, children) {
@@ -212,10 +212,7 @@ export function createUI() {
   // list in place, so successive items in the same paste also dedupe against
   // each other (e.g. "Acme, ACME, acme" → only one entry added).
   function batchAdd(raw, list, storageKey) {
-    const items = raw
-      .split(/[,\n]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const items = parseListInput(raw);
     let added = 0;
     items.forEach((name) => {
       if (addUnique(list, name)) added++;
